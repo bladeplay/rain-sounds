@@ -7,14 +7,17 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="theme-color" content="#070a12">
   <title>Gentle Night Rain - Multi-Alarm & Wake HUD</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="apple-touch-icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%23070a12'/><text x='50%' y='55%' dominant-baseline='middle' text-anchor='middle' font-size='60'>🌙</text></svg>">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
 
   <canvas id="rainCanvas"></canvas>
 
-  <!-- SILENT AUDIO ANCHOR (Prevents iOS/Android from killing audio when screen locks) -->
-  <audio id="silentAudioAnchor" loop playsinline preload="auto" style="display:none;"></audio>
+  <!-- HARDWARE AUDIO ELEMENTS (Immune to Mobile Lock Screen Suspension) -->
+  <audio id="rainPlayer" loop playsinline preload="auto" style="display:none;"></audio>
+  <audio id="alarmPlayer" playsinline preload="auto" style="display:none;"></audio>
 
   <!-- ASYMMETRICAL FULL-SCREEN ALARM OVERLAY (80% SNOOZE / 20% STOP) -->
   <div id="fullscreenAlarmOverlay" class="fullscreen-alarm-overlay">
@@ -170,6 +173,7 @@
     <div class="bottom-bar">
       <button id="dimModeBtn" class="action-btn">🕶️ Screen Dim: OFF</button>
       <button id="wakeLockBtn" class="action-btn">🔋 Screen Sleep: Allowed</button>
+      <button id="installAppBtn" class="action-btn" style="display:none; border-color:#fbbf24; color:#fbbf24;">📲 Install App</button>
     </div>
   </div>
 
