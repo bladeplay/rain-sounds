@@ -1,0 +1,19 @@
+{
+  "name": "Gentle Night Rain & Smart Alarm",
+  "short_name": "Night Rain",
+  "description": "Spatial Acoustic Rain, Multi-Alarm & Overnight Wake Engine",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#070a12",
+  "theme_color": "#070a12",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'><rect width='512' height='512' rx='115' fill='%23070a12'/><text x='50%' y='54%' dominant-baseline='middle' text-anchor='middle' font-size='280'>🌙</text></svg>",
+      "sizes": "192x192 512x512",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
