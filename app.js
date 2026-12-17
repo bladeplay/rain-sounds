@@ -1,8 +1,8 @@
 // =========================================================================
-// GENTLE NIGHT RAIN - COMPLETE GAPLESS PING-PONG & PHYSICAL SURFACE ENGINE
+// GENTLE NIGHT RAIN - 6-HOUR CONTINUOUS STREAMING WAV & SMART ALARM ENGINE
 // =========================================================================
 
-// --- 1. DUAL PING-PONG HARDWARE AUDIO PLAYERS (ZERO GAP & LOCK-SCREEN SAFE) ---
+// --- 1. HARDWARE AUDIO PLAYERS (6-HOUR CONTINUOUS STREAM) ---
 let playerA = document.getElementById('rainPlayerA') || document.getElementById('rainPlayer') || document.getElementById('silentAudioAnchor');
 let playerB = document.getElementById('rainPlayerB');
 let alarmPlayer = document.getElementById('alarmPlayer');
@@ -27,31 +27,35 @@ if (!alarmPlayer) {
   el.playsInline = true;
   el.preload = 'auto';
   el.style.display = 'none';
-  el.loop = false; // Handled by gapless ping-pong overlap
+  el.loop = true; // Native hardware loop fallback after 6 hours
 });
-alarmPlayer.loop = true;
 
 let activePlayer = playerA;
 let inactivePlayer = playerB;
-let isCrossfading = false;
-let gaplessTimer = null;
 let currentRainBlobUrl = null;
 let currentAlarmBlobUrl = null;
 
-const SAMPLE_RATE = 44100;
-const LOOP_DURATION = 12.0;
-const OVERLAP_SECONDS = 1.8;
+// 22,050 Hz Stereo 16-bit allows 6 full hours (21,600s) to fit safely inside
+// the 32-bit WAV header limit (~1.90 GB virtual size, only 1.76 MB actual RAM!)
+const SAMPLE_RATE = 22050;
+const CHUNK_DURATION = 20.0; // 20-second base block with sample-locked crossfade
+const HOURS_TO_CHAIN = 6;    // 6-hour continuous track (1,080 chained references)
+const REPEAT_BLOCKS = Math.floor((HOURS_TO_CHAIN * 3600) / CHUNK_DURATION); // 1080 blocks
 
-// --- 2. AUDIOBUFFER TO 16-BIT STEREO WAV BLOB CONVERTER ---
-function audioBufferToWavBlob(audioBuffer) {
-  const numChannels = audioBuffer.numberOfChannels;
+// --- 2. 6-HOUR ZERO-RAM REFERENCE-CHAINED WAV BUILDER ---
+// Converts a 20-second seamless AudioBuffer into a 6-hour continuous WAV file
+// by chaining 1,080 pointer references to the same 1.76 MB PCM Uint8Array.
+function createMultiHourWavBlob(audioBuffer, repeatCount = REPEAT_BLOCKS) {
+  const numChannels = 2;
   const sampleRate = audioBuffer.sampleRate;
   const numSamples = audioBuffer.length;
   const blockAlign = numChannels * 2;
-  const dataSize = numSamples * blockAlign;
+  const singleChunkByteSize = numSamples * blockAlign;
+  const totalDataByteSize = singleChunkByteSize * repeatCount;
 
-  const buffer = new ArrayBuffer(44 + dataSize);
-  const view = new DataView(buffer);
+  // 1. Build 44-byte WAV Header for the full 6-hour stream
+  const headerBuffer = new ArrayBuffer(44);
+  const view = new DataView(headerBuffer);
 
   function writeStr(offset, str) {
     for (let i = 0; i < str.length; i++) {
@@ -60,36 +64,46 @@ function audioBufferToWavBlob(audioBuffer) {
   }
 
   writeStr(0, 'RIFF');
-  view.setUint32(4, 36 + dataSize, true);
+  view.setUint32(4, 36 + totalDataByteSize, true);
   writeStr(8, 'WAVE');
   writeStr(12, 'fmt ');
   view.setUint32(16, 16, true);
-  view.setUint16(20, 1, true);
+  view.setUint16(20, 1, true); // PCM
   view.setUint16(22, numChannels, true);
   view.setUint32(24, sampleRate, true);
   view.setUint32(28, sampleRate * blockAlign, true);
   view.setUint16(32, blockAlign, true);
   view.setUint16(34, 16, true);
   writeStr(36, 'data');
-  view.setUint32(40, dataSize, true);
+  view.setUint32(40, totalDataByteSize, true);
 
+  // 2. Encode the single 20-second seamless PCM block with soft-knee limiting
+  const pcmBuffer = new ArrayBuffer(singleChunkByteSize);
+  const pcmView = new DataView(pcmBuffer);
   const chL = audioBuffer.getChannelData(0);
-  const chR = numChannels > 1 ? audioBuffer.getChannelData(1) : chL;
+  const chR = audioBuffer.numberOfChannels > 1 ? audioBuffer.getChannelData(1) : chL;
 
-  let offset = 44;
+  let offset = 0;
   for (let i = 0; i < numSamples; i++) {
-    const sL = Math.max(-1, Math.min(1, chL[i]));
-    const sR = Math.max(-1, Math.min(1, chR[i]));
-    view.setInt16(offset, sL < 0 ? sL * 0x8000 : sL * 0x7FFF, true);
+    const sL = Math.tanh(chL[i]);
+    const sR = Math.tanh(chR[i]);
+    pcmView.setInt16(offset, sL < 0 ? sL * 0x8000 : sL * 0x7FFF, true);
     offset += 2;
-    view.setInt16(offset, sR < 0 ? sR * 0x8000 : sR * 0x7FFF, true);
+    pcmView.setInt16(offset, sR < 0 ? sR * 0x8000 : sR * 0x7FFF, true);
     offset += 2;
   }
 
-  return new Blob([buffer], { type: 'audio/wav' });
+  // 3. Chain 1,080 references to the same PCM block (uses only 1.76 MB of RAM!)
+  const pcmChunkBlob = new Blob([pcmBuffer]);
+  const blobParts = [headerBuffer];
+  for (let r = 0; r < repeatCount; r++) {
+    blobParts.push(pcmChunkBlob);
+  }
+
+  return new Blob(blobParts, { type: 'audio/wav' });
 }
 
-// --- 3. GAPLESS PING-PONG ENGINE & MEDIASESSION ---
+// --- 3. SMOOTH SETTING CHANGE CROSSFADER & MEDIASESSION ---
 function getTargetRainVolume() {
   const baseVol = Math.max(0.01, Math.min(1.0, masterSlider.value / 100));
   if (isMaxVolPreview) return Math.max(0.01, baseVol * 0.12);
@@ -100,102 +114,73 @@ function getTargetRainVolume() {
   return baseVol;
 }
 
-// Smoothly crossfades from activePlayer to inactivePlayer without any pause or silence
-function triggerSeamlessCrossfade(newBlobUrl = null, fadeDurationMs = 1500) {
+let activeCrossfadeInterval = null;
+
+// Only used when the user changes a slider or surface button while playing
+function swapToNewTrackSmoothly(newBlobUrl) {
   if (!isPlaying) {
-    if (newBlobUrl) {
-      playerA.src = newBlobUrl;
-      playerB.src = newBlobUrl;
-    }
+    activePlayer.src = newBlobUrl;
     return;
   }
 
-  const targetUrl = newBlobUrl || currentRainBlobUrl;
-  if (!targetUrl) return;
-
-  isCrossfading = true;
-  if (inactivePlayer.src !== targetUrl) {
-    inactivePlayer.src = targetUrl;
+  if (activeCrossfadeInterval) {
+    clearInterval(activeCrossfadeInterval);
+    activeCrossfadeInterval = null;
   }
-  inactivePlayer.currentTime = 0;
-  inactivePlayer.volume = 0.001;
 
-  const outgoingPlayer = activePlayer;
-  const incomingPlayer = inactivePlayer;
+  const outgoing = activePlayer;
+  const incoming = inactivePlayer;
 
-  incomingPlayer.play().then(() => {
+  incoming.src = newBlobUrl;
+  incoming.volume = 0.001;
+
+  incoming.play().then(() => {
     const startMs = Date.now();
-    const fadeTimer = setInterval(() => {
+    const fadeMs = 700;
+
+    activeCrossfadeInterval = setInterval(() => {
       if (!isPlaying) {
-        clearInterval(fadeTimer);
-        outgoingPlayer.pause();
-        incomingPlayer.pause();
-        isCrossfading = false;
+        clearInterval(activeCrossfadeInterval);
+        activeCrossfadeInterval = null;
+        outgoing.pause();
+        incoming.pause();
         return;
       }
 
-      const elapsed = Date.now() - startMs;
-      const prog = Math.min(1.0, elapsed / fadeDurationMs);
+      const prog = Math.min(1.0, (Date.now() - startMs) / fadeMs);
       const targetVol = getTargetRainVolume();
 
-      // Equal-power sine/cosine crossfade keeps volume 100% constant
-      const gainOut = Math.cos(prog * (Math.PI / 2));
-      const gainIn = Math.sin(prog * (Math.PI / 2));
-
-      outgoingPlayer.volume = Math.max(0.001, targetVol * gainOut);
-      incomingPlayer.volume = Math.max(0.001, targetVol * gainIn);
+      outgoing.volume = Math.max(0.001, targetVol * Math.cos(prog * (Math.PI / 2)));
+      incoming.volume = Math.max(0.001, targetVol * Math.sin(prog * (Math.PI / 2)));
 
       if (prog >= 1.0) {
-        clearInterval(fadeTimer);
-        outgoingPlayer.pause();
-        outgoingPlayer.currentTime = 0;
-        if (outgoingPlayer.src !== targetUrl) {
-          outgoingPlayer.src = targetUrl;
-        }
-        activePlayer = incomingPlayer;
-        inactivePlayer = outgoingPlayer;
+        clearInterval(activeCrossfadeInterval);
+        activeCrossfadeInterval = null;
+        outgoing.pause();
+        activePlayer = incoming;
+        inactivePlayer = outgoing;
         activePlayer.volume = targetVol;
-        isCrossfading = false;
       }
     }, 35);
   }).catch(() => {
-    isCrossfading = false;
+    // Fallback if browser blocks secondary element play
+    activePlayer.src = newBlobUrl;
+    activePlayer.volume = getTargetRainVolume();
+    activePlayer.play().catch(() => {});
   });
-}
-
-function startGaplessLoopMonitor() {
-  if (gaplessTimer) clearInterval(gaplessTimer);
-
-  gaplessTimer = setInterval(() => {
-    updateClockAndCheckAlarms();
-    if (!isPlaying || isCrossfading) return;
-
-    const dur = activePlayer.duration || LOOP_DURATION;
-    const curr = activePlayer.currentTime || 0;
-    const remaining = dur - curr;
-
-    if (remaining <= OVERLAP_SECONDS && currentRainBlobUrl) {
-      triggerSeamlessCrossfade(currentRainBlobUrl, OVERLAP_SECONDS * 1000);
-    }
-  }, 120);
 }
 
 [playerA, playerB].forEach(p => {
   p.addEventListener('timeupdate', () => {
     updateClockAndCheckAlarms();
-    if (!isPlaying || isCrossfading || p !== activePlayer) return;
-    const dur = p.duration || LOOP_DURATION;
-    if (dur - p.currentTime <= OVERLAP_SECONDS && currentRainBlobUrl) {
-      triggerSeamlessCrossfade(currentRainBlobUrl, OVERLAP_SECONDS * 1000);
-    }
   });
 });
 
 function setupMediaSession() {
   if ('mediaSession' in navigator) {
     navigator.mediaSession.metadata = new MediaMetadata({
-      title: 'Gentle Night Rain',
-      artist: 'Continuous Spatial Rain & Smart Alarm',
+      title: 'Gentle Night Rain (6-Hour Continuous)',
+      artist: 'Spatial Rain & Smart Alarm',
       album: 'Ambient Sleep Space'
     });
     navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused';
@@ -255,7 +240,7 @@ wakeLockBtn.addEventListener('click', () => {
 });
 
 document.addEventListener('visibilitychange', () => {
-  if (isPlaying && activePlayer && activePlayer.paused && !isCrossfading) {
+  if (isPlaying && activePlayer && activePlayer.paused) {
     activePlayer.play().catch(() => {});
   }
   updateClockAndCheckAlarms();
@@ -488,7 +473,6 @@ let currentPhaseIndex = 1;
 
 let cachedWashBuffer = null;
 let cachedPatterBuffer = null;
-let cachedImpulseBuffer = null;
 let cachedSurfaceBuffers = {};
 
 const SURFACES = {
@@ -501,38 +485,38 @@ const SURFACES = {
   foliage: {
     id: 'foliage',
     label: '🌿 Wet Foliage',
-    hint: 'Broadleaf Rustle & Heavy Canopy Drips',
-    patterBoost: 1.15
+    hint: 'Soft Broadleaf Drips & Canopy Taps',
+    patterBoost: 0.85
   },
   puddle: {
     id: 'puddle',
     label: '🌊 Forest Puddle',
-    hint: 'Upward-Chirping Water Cavity Plops',
-    patterBoost: 0.95
+    hint: 'Liquid Water Cavity Plops & Ripples',
+    patterBoost: 0.75
   },
   glass: {
     id: 'glass',
     label: '🪟 Window Glass',
-    hint: 'Crisp Damped Pane Ticks (Muffled Room Interior)',
-    patterBoost: 1.15
+    hint: 'Soft Damped Pane Ticks (Cozy Room Interior)',
+    patterBoost: 0.90
   },
   tin: {
     id: 'tin',
     label: '🥫 Roof Tin',
-    hint: 'Inharmonic Corrugated Sheet-Metal Ping',
-    patterBoost: 1.35
+    hint: 'Resonant Corrugated Metal Overhang Drops',
+    patterBoost: 1.05
   },
   stone: {
     id: 'stone',
     label: '🪨 Stone Slab',
-    hint: 'Dense Wet Masonry Ledge Splatter',
-    patterBoost: 1.25
+    hint: 'Damped Wet Ledge Stone Drops',
+    patterBoost: 0.95
   },
   shingles: {
     id: 'shingles',
     label: '🪨 Shingles',
-    hint: 'Overhead Slate Shingle & Wooden Rafter Thuds',
-    patterBoost: 1.30
+    hint: 'Warm Overhead Slate Shingle & Rafter Thuds',
+    patterBoost: 1.00
   }
 };
 
@@ -543,31 +527,31 @@ const LOCATIONS = {
     defaultSurfaces: ['none'],
     multiSelect: false,
     bed: 80, tone: 1050, foliage: 0, distance: 75, depth: 52,
-    patterFreq: 1100, depthFreq: 240, bedHighpassFreq: 210
+    patterFreq: 1000, depthFreq: 240, bedHighpassFreq: 210
   },
   canopy: {
     name: 'Forest Canopy',
     allowedSurfaces: ['foliage', 'puddle'],
     defaultSurfaces: ['foliage'],
     multiSelect: true,
-    bed: 60, tone: 1350, foliage: 82, distance: 55, depth: 45,
-    patterFreq: 1650, depthFreq: 280, bedHighpassFreq: 260
+    bed: 68, tone: 1150, foliage: 78, distance: 55, depth: 48,
+    patterFreq: 1100, depthFreq: 260, bedHighpassFreq: 220
   },
   window: {
     name: 'Window Side',
     allowedSurfaces: ['glass', 'tin', 'stone'],
     defaultSurfaces: ['glass'],
     multiSelect: true,
-    bed: 52, tone: 720, foliage: 82, distance: 35, depth: 30,
-    patterFreq: 2400, depthFreq: 190, bedHighpassFreq: 160
+    bed: 60, tone: 820, foliage: 76, distance: 40, depth: 38,
+    patterFreq: 1450, depthFreq: 210, bedHighpassFreq: 180
   },
   roof: {
     name: 'Cozy Roof',
     allowedSurfaces: ['shingles', 'tin'],
     defaultSurfaces: ['shingles'],
     multiSelect: false,
-    bed: 74, tone: 840, foliage: 78, distance: 50, depth: 65,
-    patterFreq: 1150, depthFreq: 175, bedHighpassFreq: 140
+    bed: 74, tone: 860, foliage: 76, distance: 50, depth: 62,
+    patterFreq: 950, depthFreq: 185, bedHighpassFreq: 160
   }
 };
 
@@ -671,38 +655,42 @@ function renderLocationSurfaces() {
 }
 
 // =========================================================================
-// --- 8. PHYSICAL ACOUSTIC SYNTHESIS BUFFERS ---
+// --- 8. SAMPLE-ACCURATE CROSSFADED BASE BUFFERS ---
 // =========================================================================
 
-function applyEqualPowerBoundaryCrossfade(buffer, fadeDurationSec = 0.45) {
-  const sr = buffer.sampleRate;
-  const fadeLen = Math.floor(sr * fadeDurationSec);
-  const totalSamples = buffer.length;
-  if (totalSamples < fadeLen * 2) return;
+// Folds the last `fadeSec` tail into the start of the buffer and trims the tail
+// so that sample[length - 1] transitions into sample[0] with 100% mathematical continuity.
+function makeBufferSampleSeamless(ctx, rawBuffer, fadeSec = 1.5) {
+  const sr = rawBuffer.sampleRate;
+  const fadeSamples = Math.floor(sr * fadeSec);
+  const outLength = rawBuffer.length - fadeSamples;
+  const outBuffer = ctx.createBuffer(rawBuffer.numberOfChannels, outLength, sr);
 
-  for (let ch = 0; ch < buffer.numberOfChannels; ch++) {
-    const data = buffer.getChannelData(ch);
-    for (let i = 0; i < fadeLen; i++) {
-      const theta = (i / fadeLen) * (Math.PI / 2);
-      const fadeIn = Math.sin(theta);
-      const fadeOut = Math.cos(theta);
+  for (let ch = 0; ch < rawBuffer.numberOfChannels; ch++) {
+    const raw = rawBuffer.getChannelData(ch);
+    const out = outBuffer.getChannelData(ch);
 
-      const startSample = data[i];
-      const endSample = data[totalSamples - fadeLen + i];
-      const blended = (startSample * fadeIn) + (endSample * fadeOut);
-
-      data[i] = blended;
-      data[totalSamples - fadeLen + i] = blended;
+    for (let i = 0; i < outLength; i++) {
+      if (i < fadeSamples) {
+        const theta = (i / fadeSamples) * (Math.PI / 2);
+        const fadeIn = Math.sin(theta);
+        const fadeOut = Math.cos(theta);
+        out[i] = (raw[i] * fadeIn) + (raw[outLength + i] * fadeOut);
+      } else {
+        out[i] = raw[i];
+      }
     }
   }
+  return outBuffer;
 }
 
 function createSteadyRainWashBuffer(ctx) {
-  const duration = LOOP_DURATION;
-  const bufferSize = Math.floor(ctx.sampleRate * duration);
-  const buffer = ctx.createBuffer(2, bufferSize, ctx.sampleRate);
-  const chL = buffer.getChannelData(0);
-  const chR = buffer.getChannelData(1);
+  const fadeSec = 1.5;
+  const rawDuration = CHUNK_DURATION + fadeSec;
+  const bufferSize = Math.floor(ctx.sampleRate * rawDuration);
+  const rawBuffer = ctx.createBuffer(2, bufferSize, ctx.sampleRate);
+  const chL = rawBuffer.getChannelData(0);
+  const chR = rawBuffer.getChannelData(1);
 
   let b0L=0, b1L=0, b2L=0, b3L=0, b4L=0, b5L=0, b6L=0;
   let b0R=0, b1R=0, b2R=0, b3R=0, b4R=0, b5R=0, b6R=0;
@@ -717,7 +705,7 @@ function createSteadyRainWashBuffer(ctx) {
     b3L = 0.86650 * b3L + wL * 0.3104856;
     b4L = 0.55000 * b4L + wL * 0.5329522;
     b5L = -0.7616 * b5L - wL * 0.0168980;
-    chL[i] = (b0L + b1L + b2L + b3L + b4L + b5L + b6L + wL * 0.5362) * 0.035;
+    chL[i] = (b0L + b1L + b2L + b3L + b4L + b5L + b6L + wL * 0.5362) * 0.032;
     b6L = wL * 0.115926;
 
     b0R = 0.99886 * b0R + wR * 0.0555179;
@@ -726,95 +714,97 @@ function createSteadyRainWashBuffer(ctx) {
     b3R = 0.86650 * b3R + wR * 0.3104856;
     b4R = 0.55000 * b4R + wR * 0.5329522;
     b5R = -0.7616 * b5R - wR * 0.0168980;
-    chR[i] = (b0R + b1R + b2R + b3R + b4R + b5R + b6R + wR * 0.5362) * 0.035;
+    chR[i] = (b0R + b1R + b2R + b3R + b4R + b5R + b6R + wR * 0.5362) * 0.032;
     b6R = wR * 0.115926;
   }
 
-  applyEqualPowerBoundaryCrossfade(buffer, 0.5);
-  return buffer;
+  return makeBufferSampleSeamless(ctx, rawBuffer, fadeSec);
 }
 
 function createAcousticPatterBuffer(ctx) {
-  const duration = LOOP_DURATION;
-  const bufferSize = Math.floor(ctx.sampleRate * duration);
-  const buffer = ctx.createBuffer(2, bufferSize, ctx.sampleRate);
-  const chL = buffer.getChannelData(0);
-  const chR = buffer.getChannelData(1);
+  const fadeSec = 1.5;
+  const rawDuration = CHUNK_DURATION + fadeSec;
+  const sr = ctx.sampleRate;
+  const bufferSize = Math.floor(sr * rawDuration);
+  const rawBuffer = ctx.createBuffer(2, bufferSize, sr);
+  const chL = rawBuffer.getChannelData(0);
+  const chR = rawBuffer.getChannelData(1);
 
-  const numImpacts = 6200;
-  for (let n = 0; n < numImpacts; n++) {
-    const startIdx = Math.floor(Math.random() * (bufferSize - 1500));
-    const len = Math.floor(ctx.sampleRate * (0.003 + Math.random() * 0.007));
+  const numDrops = 4200;
+  for (let n = 0; n < numDrops; n++) {
+    const startIdx = Math.floor(Math.random() * (bufferSize - 1200));
+    const len = Math.floor(sr * (0.004 + Math.random() * 0.006));
     const pan = Math.random();
-    const amp = (0.018 + Math.random() * 0.042) * Math.pow(Math.random(), 1.3);
+    const amp = (0.008 + Math.random() * 0.016) * Math.pow(Math.random(), 1.3);
+    const startFreq = 750 + Math.random() * 1350;
+    const endFreq = startFreq * 0.55;
+    let phase = 0;
 
-    let lp = 0;
-    const cutoff = 0.25 + Math.random() * 0.35;
     for (let j = 0; j < len && (startIdx + j) < bufferSize; j++) {
-      const env = Math.sin((j / len) * Math.PI) * Math.exp(-j / (len * 0.3));
-      const noise = (Math.random() * 2 - 1);
-      lp = lp + cutoff * (noise - lp);
-      const sample = lp * amp * env;
-      chL[startIdx + j] += sample * (1 - pan * 0.8);
-      chR[startIdx + j] += sample * (0.2 + pan * 0.8);
+      const prog = j / len;
+      const env = Math.sin(prog * Math.PI) * Math.exp(-prog * 3.2);
+      const currFreq = startFreq + (endFreq - startFreq) * prog;
+      phase += (2 * Math.PI * currFreq) / sr;
+      const sample = Math.sin(phase) * amp * env;
+      chL[startIdx + j] += sample * (1 - pan * 0.75);
+      chR[startIdx + j] += sample * (0.25 + pan * 0.75);
     }
   }
 
-  applyEqualPowerBoundaryCrossfade(buffer, 0.5);
-  return buffer;
+  return makeBufferSampleSeamless(ctx, rawBuffer, fadeSec);
 }
 
 function createPhysicalSurfaceLoopBuffer(ctx, surfKey) {
-  const duration = LOOP_DURATION;
+  const fadeSec = 1.5;
+  const rawDuration = CHUNK_DURATION + fadeSec;
   const sr = ctx.sampleRate;
-  const bufferSize = Math.floor(sr * duration);
-  const buffer = ctx.createBuffer(2, bufferSize, sr);
-  const chL = buffer.getChannelData(0);
-  const chR = buffer.getChannelData(1);
+  const bufferSize = Math.floor(sr * rawDuration);
+  const rawBuffer = ctx.createBuffer(2, bufferSize, sr);
+  const chL = rawBuffer.getChannelData(0);
+  const chR = rawBuffer.getChannelData(1);
 
-  function addFilteredNoiseImpact(startIdx, freq, Q, decaySec, attackSec, amp, gainL, gainR) {
-    const samples = Math.floor(sr * decaySec * 1.5);
-    const omega = (2 * Math.PI * freq) / sr;
-    const r = Math.exp(-omega / (2 * Q));
-    const a1 = -2 * r * Math.cos(omega);
-    const a2 = r * r;
-    let y1 = 0, y2 = 0;
-
+  function addModalStrike(startIdx, startFreq, endFreq, decaySec, amp, gainL, gainR) {
+    const samples = Math.floor(sr * decaySec * 2.5);
+    let phase = 0;
     for (let i = 0; i < samples && (startIdx + i) < bufferSize; i++) {
       const t = i / sr;
-      const env = Math.min(1.0, t / attackSec) * Math.exp(-t / (decaySec * 0.4));
-      const x = (Math.random() * 2 - 1) * (1 - r);
-      const y = x - a1 * y1 - a2 * y2;
-      y2 = y1;
-      y1 = y;
-
-      const s = y * amp * env;
+      const prog = Math.min(1.0, t / decaySec);
+      const currFreq = startFreq + (endFreq - startFreq) * Math.pow(prog, 0.6);
+      phase += (2 * Math.PI * currFreq) / sr;
+      const attack = Math.min(1.0, t / 0.0018);
+      const env = attack * Math.exp(-t / (decaySec * 0.42));
+      const s = Math.sin(phase) * amp * env;
       chL[startIdx + i] += s * gainL;
       chR[startIdx + i] += s * gainR;
     }
   }
 
   if (surfKey === 'foliage') {
-    const numImpacts = 380;
+    const numImpacts = 520;
     for (let n = 0; n < numImpacts; n++) {
-      const startIdx = Math.floor(Math.random() * (bufferSize - sr * 0.2));
-      const pan = (Math.random() * 2 - 1) * 0.82;
+      const startIdx = Math.floor(Math.random() * (bufferSize - sr * 0.25));
+      const pan = (Math.random() * 2 - 1) * 0.80;
       const gainL = Math.cos((pan + 1) * Math.PI / 4);
       const gainR = Math.sin((pan + 1) * Math.PI / 4);
-      const vel = 0.35 + Math.random() * 0.65;
+      const vel = (0.35 + Math.random() * 0.65);
 
-      addFilteredNoiseImpact(startIdx, 650 + Math.random() * 550, 1.8, 0.028, 0.003, 0.24 * vel, gainL, gainR);
-      addFilteredNoiseImpact(startIdx, 2200 + Math.random() * 2200, 1.4, 0.042, 0.005, 0.18 * vel, gainL, gainR);
+      const baseLeaf = 620 + Math.random() * 480;
+      addModalStrike(startIdx, baseLeaf, baseLeaf * 0.42, 0.026, 0.045 * vel, gainL, gainR);
 
-      if (Math.random() < 0.45) {
-        const dripDelay = Math.floor(sr * (0.06 + Math.random() * 0.08));
-        if (startIdx + dripDelay < bufferSize - sr * 0.1) {
-          addFilteredNoiseImpact(startIdx + dripDelay, 1200 + Math.random() * 900, 2.5, 0.022, 0.002, 0.15 * vel, gainL, gainR);
-        }
+      if (Math.random() < 0.70) {
+        const dropStart = startIdx + Math.floor(sr * 0.003);
+        const fStart = 520 + Math.random() * 380;
+        addModalStrike(dropStart, fStart, fStart * 1.35, 0.032, 0.032 * vel, gainL, gainR);
+      }
+
+      if (Math.random() < 0.40) {
+        const delayIdx = startIdx + Math.floor(sr * (0.07 + Math.random() * 0.06));
+        const dripFreq = 480 + Math.random() * 350;
+        addModalStrike(delayIdx, dripFreq, dripFreq * 1.45, 0.030, 0.026 * vel, gainL, gainR);
       }
     }
   } else if (surfKey === 'puddle') {
-    const numDrops = 240;
+    const numDrops = 380;
     for (let n = 0; n < numDrops; n++) {
       const startIdx = Math.floor(Math.random() * (bufferSize - sr * 0.2));
       const pan = (Math.random() * 2 - 1) * 0.75;
@@ -822,30 +812,16 @@ function createPhysicalSurfaceLoopBuffer(ctx, surfKey) {
       const gainR = Math.sin((pan + 1) * Math.PI / 4);
       const vel = 0.4 + Math.random() * 0.6;
 
-      addFilteredNoiseImpact(startIdx, 950 + Math.random() * 700, 1.9, 0.025, 0.0015, 0.16 * vel, gainL, gainR);
+      const entryFreq = 420 + Math.random() * 280;
+      addModalStrike(startIdx, entryFreq, entryFreq * 0.5, 0.015, 0.032 * vel, gainL, gainR);
 
-      if (Math.random() < 0.85) {
-        const bubbleStart = startIdx + Math.floor(sr * 0.004);
-        const startFreq = 290 + Math.random() * 340;
-        const endFreq = startFreq * (1.55 + Math.random() * 0.45);
-        const dur = 0.024 + Math.random() * 0.020;
-        const samples = Math.floor(sr * dur * 1.4);
-        let phase = 0;
-
-        for (let i = 0; i < samples && (bubbleStart + i) < bufferSize; i++) {
-          const t = i / sr;
-          const prog = Math.min(1.0, t / dur);
-          const freq = startFreq * Math.pow(endFreq / startFreq, prog * prog);
-          phase += (2 * Math.PI * freq) / sr;
-          const env = Math.sin(Math.min(1.0, t / 0.003) * (Math.PI / 2)) * Math.exp(-t / (dur * 0.38));
-          const s = Math.sin(phase) * 0.075 * vel * env;
-          chL[bubbleStart + i] += s * gainL;
-          chR[bubbleStart + i] += s * gainR;
-        }
-      }
+      const bubbleStart = startIdx + Math.floor(sr * 0.0035);
+      const startFreq = 310 + Math.random() * 360;
+      const endFreq = startFreq * (1.48 + Math.random() * 0.42);
+      addModalStrike(bubbleStart, startFreq, endFreq, 0.038, 0.048 * vel, gainL, gainR);
     }
   } else if (surfKey === 'glass') {
-    const numTicks = 400;
+    const numTicks = 560;
     for (let n = 0; n < numTicks; n++) {
       const startIdx = Math.floor(Math.random() * (bufferSize - sr * 0.1));
       const pan = (Math.random() * 2 - 1) * 0.65;
@@ -853,11 +829,14 @@ function createPhysicalSurfaceLoopBuffer(ctx, surfKey) {
       const gainR = Math.sin((pan + 1) * Math.PI / 4);
       const vel = Math.pow(Math.random(), 1.4) * 0.85 + 0.15;
 
-      addFilteredNoiseImpact(startIdx, 3400 + Math.random() * 2800, 4.2, 0.009, 0.0006, 0.30 * vel, gainL, gainR);
-      addFilteredNoiseImpact(startIdx, 920 + Math.random() * 420, 3.5, 0.014, 0.001, 0.16 * vel, gainL, gainR);
+      const glassFreq = 1850 + Math.random() * 1250;
+      addModalStrike(startIdx, glassFreq, glassFreq * 0.62, 0.012, 0.042 * vel, gainL, gainR);
+
+      const frameFreq = 580 + Math.random() * 320;
+      addModalStrike(startIdx, frameFreq, frameFreq * 0.55, 0.018, 0.035 * vel, gainL, gainR);
     }
   } else if (surfKey === 'tin') {
-    const numHits = 330;
+    const numHits = 480;
     for (let n = 0; n < numHits; n++) {
       const startIdx = Math.floor(Math.random() * (bufferSize - sr * 0.2));
       const pan = (Math.random() * 2 - 1) * 0.72;
@@ -865,92 +844,72 @@ function createPhysicalSurfaceLoopBuffer(ctx, surfKey) {
       const gainR = Math.sin((pan + 1) * Math.PI / 4);
       const vel = Math.pow(Math.random(), 1.3) * 0.8 + 0.2;
 
-      addFilteredNoiseImpact(startIdx, 2200 + Math.random() * 1600, 3.2, 0.018, 0.0008, 0.25 * vel, gainL, gainR);
-
-      const baseMetalFreq = 580 + Math.random() * 520;
+      const baseMetalFreq = 520 + Math.random() * 440;
       const f1 = baseMetalFreq;
-      const f2 = baseMetalFreq * 1.48;
-      const f3 = baseMetalFreq * 2.13;
-      const metalSamples = Math.floor(sr * 0.065);
+      const f2 = baseMetalFreq * 1.47;
+      const f3 = baseMetalFreq * 2.11;
+      const metalSamples = Math.floor(sr * 0.068);
 
       for (let i = 0; i < metalSamples && (startIdx + i) < bufferSize; i++) {
         const t = i / sr;
-        const env1 = Math.min(1.0, t / 0.001) * Math.exp(-t / 0.018);
-        const env2 = Math.min(1.0, t / 0.001) * Math.exp(-t / 0.012);
-        const env3 = Math.min(1.0, t / 0.0008) * Math.exp(-t / 0.008);
+        const attack = Math.min(1.0, t / 0.0015);
+        const env1 = attack * Math.exp(-t / 0.022);
+        const env2 = attack * Math.exp(-t / 0.014);
+        const env3 = attack * Math.exp(-t / 0.009);
 
         const metalWave = (
           Math.sin(2 * Math.PI * f1 * t) * 0.55 * env1 +
           Math.sin(2 * Math.PI * f2 * t) * 0.30 * env2 +
           Math.sin(2 * Math.PI * f3 * t) * 0.15 * env3
-        ) * 0.085 * vel;
+        ) * 0.052 * vel;
 
         chL[startIdx + i] += metalWave * gainL;
         chR[startIdx + i] += metalWave * gainR;
       }
     }
   } else if (surfKey === 'stone') {
-    const numSplats = 350;
+    const numSplats = 510;
     for (let n = 0; n < numSplats; n++) {
-      const startIdx = Math.floor(Math.random() * (bufferSize - sr * 0.1));
+      const startIdx = Math.floor(Math.random() * (bufferSize - sr * 0.12));
       const pan = (Math.random() * 2 - 1) * 0.70;
       const gainL = Math.cos((pan + 1) * Math.PI / 4);
       const gainR = Math.sin((pan + 1) * Math.PI / 4);
-      const vel = 0.3 + Math.random() * 0.7;
+      const vel = 0.35 + Math.random() * 0.65;
 
-      addFilteredNoiseImpact(startIdx, 720 + Math.random() * 380, 1.6, 0.016, 0.001, 0.24 * vel, gainL, gainR);
-      addFilteredNoiseImpact(startIdx, 2700 + Math.random() * 1500, 2.2, 0.012, 0.0008, 0.20 * vel, gainL, gainR);
+      const stoneFreq = 680 + Math.random() * 450;
+      addModalStrike(startIdx, stoneFreq, stoneFreq * 0.45, 0.015, 0.046 * vel, gainL, gainR);
+
+      const wetFreq = 1350 + Math.random() * 750;
+      addModalStrike(startIdx, wetFreq, wetFreq * 0.65, 0.010, 0.028 * vel, gainL, gainR);
     }
   } else if (surfKey === 'shingles') {
-    const numHits = 440;
+    const numHits = 620;
     for (let n = 0; n < numHits; n++) {
-      const startIdx = Math.floor(Math.random() * (bufferSize - sr * 0.12));
+      const startIdx = Math.floor(Math.random() * (bufferSize - sr * 0.15));
       const pan = (Math.random() * 2 - 1) * 0.85;
       const gainL = Math.cos((pan + 1) * Math.PI / 4);
       const gainR = Math.sin((pan + 1) * Math.PI / 4);
       const vel = 0.35 + Math.random() * 0.65;
 
-      addFilteredNoiseImpact(startIdx, 1150 + Math.random() * 850, 1.8, 0.022, 0.0018, 0.22 * vel, gainL, gainR);
-      addFilteredNoiseImpact(startIdx, 210 + Math.random() * 170, 2.4, 0.035, 0.003, 0.28 * vel, gainL, gainR);
+      const shingleFreq = 780 + Math.random() * 520;
+      addModalStrike(startIdx, shingleFreq, shingleFreq * 0.48, 0.020, 0.042 * vel, gainL, gainR);
+
+      const rafterFreq = 185 + Math.random() * 135;
+      addModalStrike(startIdx, rafterFreq, rafterFreq * 0.62, 0.038, 0.055 * vel, gainL, gainR);
     }
   }
 
-  applyEqualPowerBoundaryCrossfade(buffer, 0.5);
-  return buffer;
-}
-
-function createEnvironmentalImpulseBuffer(ctx) {
-  const duration = 1.35;
-  const len = Math.floor(ctx.sampleRate * duration);
-  const buffer = ctx.createBuffer(2, len, ctx.sampleRate);
-  const chL = buffer.getChannelData(0);
-  const chR = buffer.getChannelData(1);
-
-  let lpL = 0, lpR = 0;
-  for (let i = 0; i < len; i++) {
-    const t = i / len;
-    const earlyBoost = i < ctx.sampleRate * 0.08 ? 1.35 : 0.75;
-    const env = Math.pow(1 - t, 2.8) * Math.exp(-t * 3.5) * earlyBoost;
-
-    const wL = Math.random() * 2 - 1;
-    const wR = Math.random() * 2 - 1;
-
-    lpL = lpL + 0.24 * (wL - lpL);
-    lpR = lpR + 0.24 * (wR - lpR);
-
-    chL[i] = lpL * env * 0.38;
-    chR[i] = lpR * env * 0.38;
-  }
-  return buffer;
+  return makeBufferSampleSeamless(ctx, rawBuffer, fadeSec);
 }
 
 function createAlarmProfileLoopBuffer(ctx, profile) {
-  const duration = 14.0;
+  const fadeSec = 0.5;
+  const rawDur = 14.0 + fadeSec;
   const sr = ctx.sampleRate;
-  const len = Math.floor(sr * duration);
-  const buffer = ctx.createBuffer(2, len, sr);
-  const chL = buffer.getChannelData(0);
-  const chR = buffer.getChannelData(1);
+  const len = Math.floor(sr * rawDur);
+  const rawBuffer = ctx.createBuffer(2, len, sr);
+  const chL = rawBuffer.getChannelData(0);
+  const chR = rawBuffer.getChannelData(1);
 
   const allNotes = [...profile.lowNotes, ...profile.highNotes];
   const strikeTimes = [0.2, 0.85, 2.4, 3.2, 4.8, 5.5, 6.2, 7.9, 8.6, 10.2, 11.0, 12.3];
@@ -980,19 +939,17 @@ function createAlarmProfileLoopBuffer(ctx, profile) {
     }
   });
 
-  applyEqualPowerBoundaryCrossfade(buffer, 0.35);
-  return buffer;
+  return makeBufferSampleSeamless(ctx, rawBuffer, fadeSec);
 }
 
 // =========================================================================
-// --- 9. OFFLINE WEB AUDIO RENDERER -> GAPLESS PING-PONG CROSSFADER ---
+// --- 9. OFFLINE RENDERER -> 6-HOUR CONTINUOUS WAV STREAM ---
 // =========================================================================
 
 function ensureBaseBuffersInitialized(offlineCtx) {
   if (!cachedWashBuffer) {
     cachedWashBuffer = createSteadyRainWashBuffer(offlineCtx);
     cachedPatterBuffer = createAcousticPatterBuffer(offlineCtx);
-    cachedImpulseBuffer = createEnvironmentalImpulseBuffer(offlineCtx);
     ['foliage', 'puddle', 'glass', 'tin', 'stone', 'shingles'].forEach(surfKey => {
       cachedSurfaceBuffers[surfKey] = createPhysicalSurfaceLoopBuffer(offlineCtx, surfKey);
     });
@@ -1010,7 +967,7 @@ function updateParameters() {
   document.getElementById('val-distance').textContent = `${distanceSlider.value}%`;
   document.getElementById('val-depth').textContent = `${depthSlider.value}%`;
 
-  if (activePlayer && !isCrossfading) {
+  if (activePlayer) {
     activePlayer.volume = getTargetRainVolume();
   }
 
@@ -1018,7 +975,9 @@ function updateParameters() {
   renderDebounceTimer = setTimeout(async () => {
     try {
       const OfflineCtx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
-      const totalFrames = Math.floor(SAMPLE_RATE * LOOP_DURATION);
+      const fadeExtraSec = 1.2;
+      const totalRenderSec = CHUNK_DURATION + fadeExtraSec;
+      const totalFrames = Math.floor(SAMPLE_RATE * totalRenderSec);
       const offlineCtx = new OfflineCtx(2, totalFrames, SAMPLE_RATE);
 
       ensureBaseBuffersInitialized(offlineCtx);
@@ -1027,34 +986,27 @@ function updateParameters() {
       const distNorm = Number(distanceSlider.value) / 100;
       const foliageNorm = Number(foliageSlider.value) / 100;
       const distanceAtten = 1.0 - (distNorm * 0.45);
-      const avgPatterBoost = isNone ? 0 : Array.from(activeSurfaces).reduce((sum, k) => sum + (SURFACES[k]?.patterBoost || 1.0), 0) / activeSurfaces.size;
+      const avgPatterBoost = isNone ? 0 : Array.from(activeSurfaces).reduce((sum, k) => sum + (SURFACES[k]?.patterBoost || 0.9), 0) / activeSurfaces.size;
       const activeCountScale = activeSurfaces.size > 1 ? (1 / Math.sqrt(activeSurfaces.size)) : 1.0;
 
-      // Spatial Environmental Distance Bus (Convolver + Biquad Air Absorption)
+      // Clean Biquad Spatial Distance Bus
       const envLowpassFilter = offlineCtx.createBiquadFilter();
       envLowpassFilter.type = 'lowpass';
-      envLowpassFilter.frequency.value = Math.max(900, 4200 - (distNorm * 3200));
-      envLowpassFilter.Q.value = 0.4;
+      envLowpassFilter.frequency.value = Math.max(850, 3800 - (distNorm * 2800));
+      envLowpassFilter.Q.value = 0.35;
 
-      const envDryGain = offlineCtx.createGain();
-      envDryGain.gain.value = Math.max(0.12, 1.0 - (distNorm * 0.78));
+      const envWarmthShelf = offlineCtx.createBiquadFilter();
+      envWarmthShelf.type = 'lowshelf';
+      envWarmthShelf.frequency.value = 340;
+      envWarmthShelf.gain.value = 1.5 + (distNorm * 2.5);
 
-      const envWetGain = offlineCtx.createGain();
-      envWetGain.gain.value = Math.min(0.88, 0.14 + (distNorm * 0.68));
-
-      const envConvolver = offlineCtx.createConvolver();
-      envConvolver.buffer = cachedImpulseBuffer;
-
-      envLowpassFilter.connect(envDryGain);
-      envLowpassFilter.connect(envConvolver);
-      envConvolver.connect(envWetGain);
-
-      envDryGain.connect(offlineCtx.destination);
-      envWetGain.connect(offlineCtx.destination);
+      envLowpassFilter.connect(envWarmthShelf);
+      envWarmthShelf.connect(offlineCtx.destination);
 
       // Layer 1: Continuous Rain Wash
       const bedSource = offlineCtx.createBufferSource();
       bedSource.buffer = cachedWashBuffer;
+      bedSource.loop = true;
 
       const bedHighpass = offlineCtx.createBiquadFilter();
       bedHighpass.type = 'highpass';
@@ -1075,18 +1027,19 @@ function updateParameters() {
       bedGain.connect(offlineCtx.destination);
       bedSource.start(0);
 
-      // Layer 2: Surface Patter Bed
+      // Layer 2: Smooth Micro-Droplet Patter Bed
       if (!isNone) {
         const patterSource = offlineCtx.createBufferSource();
         patterSource.buffer = cachedPatterBuffer;
+        patterSource.loop = true;
 
         const patterFilter = offlineCtx.createBiquadFilter();
         patterFilter.type = 'bandpass';
         patterFilter.frequency.value = loc.patterFreq;
-        patterFilter.Q.value = 0.85;
+        patterFilter.Q.value = 0.70;
 
         const patterGain = offlineCtx.createGain();
-        patterGain.gain.value = foliageNorm * 0.90 * avgPatterBoost * distanceAtten;
+        patterGain.gain.value = foliageNorm * 0.55 * avgPatterBoost * distanceAtten;
 
         patterSource.connect(patterFilter);
         patterFilter.connect(patterGain);
@@ -1098,12 +1051,11 @@ function updateParameters() {
       const depthSource = offlineCtx.createBufferSource();
       depthSource.buffer = cachedWashBuffer;
       depthSource.loop = true;
-      depthSource.playbackRate.value = 0.80;
 
       const depthFilter = offlineCtx.createBiquadFilter();
       depthFilter.type = 'bandpass';
       depthFilter.frequency.value = loc.depthFreq;
-      depthFilter.Q.value = 1.0;
+      depthFilter.Q.value = 0.9;
 
       const depthGain = offlineCtx.createGain();
       depthGain.gain.value = (depthSlider.value / 100) * 0.55;
@@ -1113,7 +1065,7 @@ function updateParameters() {
       depthGain.connect(offlineCtx.destination);
       depthSource.start(0);
 
-      // Layer 4: Physical Surface Impact Channels
+      // Layer 4: Clean Modal Surface Impact Channels
       if (!isNone) {
         Array.from(activeSurfaces).forEach(surfKey => {
           if (!cachedSurfaceBuffers[surfKey]) return;
@@ -1122,7 +1074,7 @@ function updateParameters() {
           surfSource.loop = true;
 
           const surfGain = offlineCtx.createGain();
-          surfGain.gain.value = foliageNorm * 1.25 * distanceAtten * activeCountScale;
+          surfGain.gain.value = foliageNorm * 0.95 * distanceAtten * activeCountScale;
 
           surfSource.connect(surfGain);
           surfGain.connect(envLowpassFilter);
@@ -1130,29 +1082,25 @@ function updateParameters() {
         });
       }
 
-      const renderedBuffer = await offlineCtx.startRendering();
-      applyEqualPowerBoundaryCrossfade(renderedBuffer, 0.5);
+      const rawRendered = await offlineCtx.startRendering();
+      // Fold the 1.2s tail into the start so every 20s block connects with 0.0000 discontinuity
+      const seamlessBlock = makeBufferSampleSeamless(offlineCtx, rawRendered, fadeExtraSec);
 
-      const wavBlob = audioBufferToWavBlob(renderedBuffer);
-      const newUrl = URL.createObjectURL(wavBlob);
+      // Build the 6-hour virtual WAV stream (1.76 MB RAM)
+      const sixHourWavBlob = createMultiHourWavBlob(seamlessBlock, REPEAT_BLOCKS);
+      const newUrl = URL.createObjectURL(sixHourWavBlob);
       const oldUrl = currentRainBlobUrl;
       currentRainBlobUrl = newUrl;
 
-      if (isPlaying) {
-        // Crossfade smoothly into the newly rendered sound with zero pause
-        triggerSeamlessCrossfade(newUrl, 900);
-      } else {
-        playerA.src = newUrl;
-        playerB.src = newUrl;
-      }
+      swapToNewTrackSmoothly(newUrl);
 
       if (oldUrl) {
-        setTimeout(() => URL.revokeObjectURL(oldUrl), 3000);
+        setTimeout(() => URL.revokeObjectURL(oldUrl), 4000);
       }
     } catch (err) {
       console.error('Audio render error:', err);
     }
-  }, 90);
+  }, 150);
 }
 
 // =========================================================================
@@ -1168,10 +1116,11 @@ function getAlarmSwellProgress() {
 
 function startHardwareAlarmLoop(soundKey, swellSeconds) {
   const OfflineCtx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
-  const dummyCtx = new OfflineCtx(2, SAMPLE_RATE * 14, SAMPLE_RATE);
+  const dummyCtx = new OfflineCtx(2, SAMPLE_RATE * 15, SAMPLE_RATE);
   const profile = ALARM_SOUND_PROFILES[soundKey] || ALARM_SOUND_PROFILES.chimes;
   const alarmBuf = createAlarmProfileLoopBuffer(dummyCtx, profile);
-  const wavBlob = audioBufferToWavBlob(alarmBuf);
+  // Build a 1-hour continuous alarm WAV stream so alarm never stops
+  const wavBlob = createMultiHourWavBlob(alarmBuf, 250);
   const url = URL.createObjectURL(wavBlob);
 
   if (currentAlarmBlobUrl) URL.revokeObjectURL(currentAlarmBlobUrl);
@@ -1191,7 +1140,7 @@ function startHardwareAlarmLoop(soundKey, swellSeconds) {
       const prog = Math.min(1.0, (Date.now() - startMs) / (swellSeconds * 1000));
       alarmPlayer.volume = Math.max(0.02, Math.min(1.0, prog));
 
-      if (activePlayer && !isCrossfading) {
+      if (activePlayer) {
         activePlayer.volume = getTargetRainVolume();
       }
 
@@ -1200,7 +1149,7 @@ function startHardwareAlarmLoop(soundKey, swellSeconds) {
   } else {
     alarmPlayer.volume = 1.0;
     alarmPlayer.play().catch(() => {});
-    if (activePlayer && !isCrossfading) {
+    if (activePlayer) {
       activePlayer.volume = getTargetRainVolume();
     }
   }
@@ -1356,7 +1305,6 @@ powerBtn.addEventListener('click', () => {
     isPlaying = false;
     playerA.pause();
     playerB.pause();
-    if (gaplessTimer) clearInterval(gaplessTimer);
     powerBtn.textContent = '▶ Start';
     powerBtn.classList.remove('active');
     releaseWakeLock();
@@ -1367,22 +1315,23 @@ powerBtn.addEventListener('click', () => {
     powerBtn.classList.add('active');
     requestWakeLock();
 
-    // Unlock both players inside the user gesture so mobile OS allows background crossfading
-    if (currentRainBlobUrl) {
+    if (currentRainBlobUrl && activePlayer.src !== currentRainBlobUrl) {
       activePlayer.src = currentRainBlobUrl;
-      inactivePlayer.src = currentRainBlobUrl;
     }
     activePlayer.volume = getTargetRainVolume();
-    inactivePlayer.volume = 0.001;
-
     activePlayer.play().catch(() => {});
+
+    // Pre-unlock inactivePlayer inside the user gesture for smooth slider swaps
+    inactivePlayer.volume = 0.001;
+    if (currentRainBlobUrl) inactivePlayer.src = currentRainBlobUrl;
     inactivePlayer.play().then(() => {
       inactivePlayer.pause();
       inactivePlayer.currentTime = 0;
     }).catch(() => {});
 
-    startGaplessLoopMonitor();
-    updateParameters();
+    if (!currentRainBlobUrl) {
+      updateParameters();
+    }
     setupMediaSession();
   }
 });
@@ -1443,7 +1392,15 @@ synthPanel.addEventListener('click', (e) => {
   }
 });
 
-[masterSlider, bedSlider, toneSlider, foliageSlider, distanceSlider, depthSlider].forEach(el => {
+// Master Volume adjusts hardware volume immediately without re-rendering the WAV
+masterSlider.addEventListener('input', () => {
+  document.getElementById('val-master').textContent = `${masterSlider.value}%`;
+  if (activePlayer) {
+    activePlayer.volume = getTargetRainVolume();
+  }
+});
+
+[bedSlider, toneSlider, foliageSlider, distanceSlider, depthSlider].forEach(el => {
   el.addEventListener('input', () => {
     if (isNaturalCycle) {
       isNaturalCycle = false;
