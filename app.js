@@ -1,5 +1,5 @@
 // =========================================================================
-// GENTLE NIGHT RAIN - MOBILE-SAFE CONTINUOUS HARDWARE AUDIO ENGINE
+// GENTLE NIGHT RAIN - HIGH-OUTPUT LOUD MASTERING & CONTINUOUS AUDIO ENGINE
 // =========================================================================
 
 // Clear any stale Service Worker caches so updates apply immediately on mobile
@@ -38,13 +38,11 @@ let currentAlarmBlobUrl = null;
 
 // Mobile-safe parameters:
 // 30-second circularly-wrapped stereo block (1.92 MB) chained 10 times = 19.2 MB WAV (5 minutes per hardware cycle).
-// Because the 30s block is circularly wrapped at the sample level, there is ZERO seam inside or at the loop point,
-// and 19.2 MB is 100% within iOS Safari and Android Chrome's hardware audio decoder limit!
 const SAMPLE_RATE = 16000;
 const BLOCK_SECONDS = 30.0;
-const CHAIN_BLOCKS = 10; // 10 x 30s = 5 minutes continuous stream (19.2 MB virtual size, 1.92 MB actual RAM)
+const CHAIN_BLOCKS = 10;
 
-// --- 2. SEAMLESS CIRCULAR WAV GENERATOR (RUNS FAST & SYNCHRONOUSLY ON MOBILE) ---
+// --- 2. HIGH-VOLUME SEAMLESS CIRCULAR WAV GENERATOR ---
 function generateSeamlessRainWavBlob(params) {
   const sr = SAMPLE_RATE;
   const numSamples = Math.floor(sr * BLOCK_SECONDS);
@@ -56,9 +54,12 @@ function generateSeamlessRainWavBlob(params) {
   const foliageNorm = params.isNone ? 0 : (params.foliage / 100);
   const distNorm = params.distance / 100;
   const depthNorm = params.depth / 100;
-  const distAtten = 1.0 - (distNorm * 0.45);
+  const distAtten = 1.0 - (distNorm * 0.40);
 
-  // 1. CONTINUOUS PINK NOISE WASH + DEPTH (With 1.5s Circular Crossfade Tail)
+  // Master Boost Multiplier (Scales with Master Slider so 100% gives maximum hardware loudness)
+  const masterBoost = 0.65 + (params.master / 100) * 1.15;
+
+  // 1. CONTINUOUS PINK NOISE WASH + DEPTH (3.5x Louder Gain + 1.5s Circular Crossfade Tail)
   const fadeSamples = Math.floor(sr * 1.5);
   const totalGen = numSamples + fadeSamples;
 
@@ -69,8 +70,8 @@ function generateSeamlessRainWavBlob(params) {
   const hpAlpha = Math.min(0.5, Math.max(0.02, (2 * Math.PI * params.bedHighpassFreq) / (sr + 2 * Math.PI * params.bedHighpassFreq)));
   const depthAlpha = Math.min(0.5, Math.max(0.02, (2 * Math.PI * params.depthFreq) / (sr + 2 * Math.PI * params.depthFreq)));
 
-  const washGain = bedNorm * 0.046;
-  const depthGain = depthNorm * 0.055;
+  const washGain = bedNorm * 0.165;
+  const depthGain = depthNorm * 0.185;
 
   for (let i = 0; i < totalGen; i++) {
     const wL = Math.random() * 2 - 1;
@@ -102,7 +103,6 @@ function generateSeamlessRainWavBlob(params) {
       chL[i] = sampleL;
       chR[i] = sampleR;
     } else {
-      // Fold tail (numSamples .. numSamples + fadeSamples) into start (0 .. fadeSamples)
       const fadeIdx = i - numSamples;
       const theta = (fadeIdx / fadeSamples) * (Math.PI / 2);
       const fadeIn = Math.sin(theta);
@@ -112,7 +112,7 @@ function generateSeamlessRainWavBlob(params) {
     }
   }
 
-  // Helper: Circularly-wrapped modal impact (wraps decay tails around buffer end -> start)
+  // Helper: Circularly-wrapped modal impact (3x louder strike energy)
   const airDamp = 1.0 - (distNorm * 0.38);
   function addCircularModalStrike(startIdx, startFreq, endFreq, decaySec, amp, gainL, gainR) {
     const samples = Math.floor(sr * decaySec * 2.4);
@@ -134,14 +134,14 @@ function generateSeamlessRainWavBlob(params) {
     }
   }
 
-  // 2. CIRCULAR MICRO-DROPLET PATTER & PHYSICAL SURFACE IMPACTS
+  // 2. HIGH-OUTPUT CIRCULAR MICRO-DROPLET PATTER & PHYSICAL SURFACE IMPACTS
   if (!params.isNone && foliageNorm > 0.01) {
     const numPatterGrains = Math.floor(4500 * foliageNorm);
     for (let n = 0; n < numPatterGrains; n++) {
       const startIdx = Math.floor(Math.random() * numSamples);
       const len = Math.floor(sr * (0.004 + Math.random() * 0.006));
       const pan = Math.random();
-      const amp = (0.006 + Math.random() * 0.013) * foliageNorm * distAtten;
+      const amp = (0.018 + Math.random() * 0.036) * foliageNorm * distAtten;
       const startFreq = (680 + Math.random() * 1150) * airDamp;
       const endFreq = startFreq * 0.55;
       let phase = 0;
@@ -173,12 +173,12 @@ function generateSeamlessRainWavBlob(params) {
           const vel = (0.35 + Math.random() * 0.65) * baseSurfaceGain;
 
           const baseLeaf = 580 + Math.random() * 440;
-          addCircularModalStrike(startIdx, baseLeaf, baseLeaf * 0.42, 0.026, 0.048 * vel, gainL, gainR);
+          addCircularModalStrike(startIdx, baseLeaf, baseLeaf * 0.42, 0.026, 0.145 * vel, gainL, gainR);
 
           if (Math.random() < 0.68) {
             const dropStart = (startIdx + Math.floor(sr * 0.003)) % numSamples;
             const fStart = 490 + Math.random() * 360;
-            addCircularModalStrike(dropStart, fStart, fStart * 1.35, 0.032, 0.034 * vel, gainL, gainR);
+            addCircularModalStrike(dropStart, fStart, fStart * 1.35, 0.032, 0.105 * vel, gainL, gainR);
           }
         }
       } else if (surfKey === 'puddle') {
@@ -191,12 +191,12 @@ function generateSeamlessRainWavBlob(params) {
           const vel = (0.4 + Math.random() * 0.6) * baseSurfaceGain;
 
           const entryFreq = 400 + Math.random() * 260;
-          addCircularModalStrike(startIdx, entryFreq, entryFreq * 0.5, 0.015, 0.034 * vel, gainL, gainR);
+          addCircularModalStrike(startIdx, entryFreq, entryFreq * 0.5, 0.015, 0.105 * vel, gainL, gainR);
 
           const bubbleStart = (startIdx + Math.floor(sr * 0.0035)) % numSamples;
           const startFreq = 300 + Math.random() * 350;
           const endFreq = startFreq * (1.48 + Math.random() * 0.42);
-          addCircularModalStrike(bubbleStart, startFreq, endFreq, 0.038, 0.052 * vel, gainL, gainR);
+          addCircularModalStrike(bubbleStart, startFreq, endFreq, 0.038, 0.155 * vel, gainL, gainR);
         }
       } else if (surfKey === 'glass') {
         const hits = Math.floor(800 * foliageNorm);
@@ -208,10 +208,10 @@ function generateSeamlessRainWavBlob(params) {
           const vel = (Math.pow(Math.random(), 1.4) * 0.85 + 0.15) * baseSurfaceGain;
 
           const glassFreq = 1750 + Math.random() * 1150;
-          addCircularModalStrike(startIdx, glassFreq, glassFreq * 0.62, 0.012, 0.044 * vel, gainL, gainR);
+          addCircularModalStrike(startIdx, glassFreq, glassFreq * 0.62, 0.012, 0.135 * vel, gainL, gainR);
 
           const frameFreq = 560 + Math.random() * 300;
-          addCircularModalStrike(startIdx, frameFreq, frameFreq * 0.55, 0.018, 0.036 * vel, gainL, gainR);
+          addCircularModalStrike(startIdx, frameFreq, frameFreq * 0.55, 0.018, 0.110 * vel, gainL, gainR);
         }
       } else if (surfKey === 'tin') {
         const hits = Math.floor(680 * foliageNorm);
@@ -240,7 +240,7 @@ function generateSeamlessRainWavBlob(params) {
               Math.sin(2 * Math.PI * f1 * t) * 0.55 * env1 +
               Math.sin(2 * Math.PI * f2 * t) * 0.30 * env2 +
               Math.sin(2 * Math.PI * f3 * t) * 0.15 * env3
-            ) * 0.055 * vel;
+            ) * 0.165 * vel;
 
             chL[idx] += metalWave * gainL;
             chR[idx] += metalWave * gainR;
@@ -256,10 +256,10 @@ function generateSeamlessRainWavBlob(params) {
           const vel = (0.35 + Math.random() * 0.65) * baseSurfaceGain;
 
           const stoneFreq = 650 + Math.random() * 420;
-          addCircularModalStrike(startIdx, stoneFreq, stoneFreq * 0.45, 0.015, 0.048 * vel, gainL, gainR);
+          addCircularModalStrike(startIdx, stoneFreq, stoneFreq * 0.45, 0.015, 0.145 * vel, gainL, gainR);
 
           const wetFreq = 1280 + Math.random() * 680;
-          addCircularModalStrike(startIdx, wetFreq, wetFreq * 0.65, 0.010, 0.030 * vel, gainL, gainR);
+          addCircularModalStrike(startIdx, wetFreq, wetFreq * 0.65, 0.010, 0.095 * vel, gainL, gainR);
         }
       } else if (surfKey === 'shingles') {
         const hits = Math.floor(880 * foliageNorm);
@@ -271,16 +271,16 @@ function generateSeamlessRainWavBlob(params) {
           const vel = (0.35 + Math.random() * 0.65) * baseSurfaceGain;
 
           const shingleFreq = 740 + Math.random() * 480;
-          addCircularModalStrike(startIdx, shingleFreq, shingleFreq * 0.48, 0.020, 0.044 * vel, gainL, gainR);
+          addCircularModalStrike(startIdx, shingleFreq, shingleFreq * 0.48, 0.020, 0.135 * vel, gainL, gainR);
 
           const rafterFreq = 180 + Math.random() * 130;
-          addCircularModalStrike(startIdx, rafterFreq, rafterFreq * 0.62, 0.038, 0.058 * vel, gainL, gainR);
+          addCircularModalStrike(startIdx, rafterFreq, rafterFreq * 0.62, 0.038, 0.175 * vel, gainL, gainR);
         }
       }
     });
   }
 
-  // 3. ENCODE 30-SECOND SEAMLESS PCM BLOCK & CHAIN 10 TIMES (19.2 MB WAV)
+  // 3. ENCODE 30-SECOND SEAMLESS PCM BLOCK WITH HIGH-OUTPUT MASTERING DRIVE
   const numChannels = 2;
   const blockAlign = numChannels * 2;
   const singleChunkByteSize = numSamples * blockAlign;
@@ -310,8 +310,9 @@ function generateSeamlessRainWavBlob(params) {
   const pcmView = new DataView(pcmBuffer);
   let offset = 0;
   for (let i = 0; i < numSamples; i++) {
-    const sL = Math.tanh(chL[i]);
-    const sR = Math.tanh(chR[i]);
+    // High-output analog soft-clipping mastering stage pushes audio up to 98% full scale
+    const sL = Math.tanh(chL[i] * masterBoost * 1.75) * 0.98;
+    const sR = Math.tanh(chR[i] * masterBoost * 1.75) * 0.98;
     pcmView.setInt16(offset, sL < 0 ? sL * 0x8000 : sL * 0x7FFF, true);
     offset += 2;
     pcmView.setInt16(offset, sR < 0 ? sR * 0x8000 : sR * 0x7FFF, true);
@@ -329,13 +330,15 @@ function generateSeamlessRainWavBlob(params) {
 
 // --- 3. MEDIASESSION & BACKGROUND CLOCK HEARTBEAT ---
 function getTargetRainVolume() {
-  const baseVol = Math.max(0.01, Math.min(1.0, masterSlider.value / 100));
-  if (isMaxVolPreview) return Math.max(0.01, baseVol * 0.12);
+  // Curve the hardware volume so even 50-100% delivers strong, loud output
+  const norm = Math.max(0.01, Math.min(1.0, masterSlider.value / 100));
+  const boostedVol = Math.pow(norm, 0.7);
+  if (isMaxVolPreview) return Math.max(0.01, boostedVol * 0.12);
   if (isAlarmRinging) {
     const duck = Math.max(0.12, 1.0 - getAlarmSwellProgress() * 0.88);
-    return Math.max(0.01, baseVol * duck);
+    return Math.max(0.01, boostedVol * duck);
   }
-  return baseVol;
+  return boostedVol;
 }
 
 rainPlayer.addEventListener('timeupdate', () => {
@@ -840,13 +843,13 @@ function updateUiLabelsOnly() {
   }
 }
 
-// Builds the track immediately (synchronous) so mobile user gestures never fail
 function rebuildRainTrackNow() {
   updateUiLabelsOnly();
   const isNone = activeSurfaces.has('none') || activeSurfaces.size === 0;
   const loc = LOCATIONS[currentLocation];
 
   const wavBlob = generateSeamlessRainWavBlob({
+    master: Number(masterSlider.value),
     bed: Number(bedSlider.value),
     tone: Number(toneSlider.value),
     foliage: Number(foliageSlider.value),
@@ -885,7 +888,7 @@ function updateParameters() {
 }
 
 // =========================================================================
-// --- 9. HARDWARE-SAFE ALARM SWELL & DUCKING ---
+// --- 9. HIGH-VOLUME ALARM SWELL & DUCKING ---
 // =========================================================================
 
 function buildAlarmLoopWavBlob(profile) {
@@ -911,13 +914,14 @@ function buildAlarmLoopWavBlob(profile) {
     for (let i = 0; i < noteSamples; i++) {
       const cIdx = (startIdx + i) % numSamples;
       const t = i / sr;
-      const attack = Math.min(1.0, t / 0.08);
-      const envMain = attack * Math.exp(-t / (profile.decay * 0.32));
-      const envHarm = attack * Math.exp(-t / (profile.decay * 0.16));
+      const attack = Math.min(1.0, t / 0.05);
+      const envMain = attack * Math.exp(-t / (profile.decay * 0.35));
+      const envHarm = attack * Math.exp(-t / (profile.decay * 0.18));
 
       const mainWave = Math.sin(2 * Math.PI * freq * t);
       const harmWave = Math.sin(2 * Math.PI * harmFreq * t);
-      const sample = (mainWave * 0.24 * envMain) + (harmWave * 0.06 * envHarm);
+      // 3x Boosted alarm note amplitude
+      const sample = (mainWave * 0.72 * envMain) + (harmWave * 0.24 * envHarm);
 
       chL[cIdx] += sample * gainL;
       chR[cIdx] += sample * gainR;
@@ -952,8 +956,9 @@ function buildAlarmLoopWavBlob(profile) {
   const pcmView = new DataView(pcm);
   let offset = 0;
   for (let i = 0; i < numSamples; i++) {
-    const sL = Math.tanh(chL[i]);
-    const sR = Math.tanh(chR[i]);
+    // Full-scale alarm limiter (98% digital ceiling)
+    const sL = Math.tanh(chL[i] * 1.8) * 0.98;
+    const sR = Math.tanh(chR[i] * 1.8) * 0.98;
     pcmView.setInt16(offset, sL < 0 ? sL * 0x8000 : sL * 0x7FFF, true);
     offset += 2;
     pcmView.setInt16(offset, sR < 0 ? sR * 0x8000 : sR * 0x7FFF, true);
@@ -987,13 +992,13 @@ function startHardwareAlarmLoop(soundKey, swellSeconds) {
   clearInterval(alarmSwellTimer);
 
   if (swellSeconds > 0) {
-    alarmPlayer.volume = 0.02;
+    alarmPlayer.volume = 0.04;
     alarmPlayer.play().catch(() => {});
 
     const startMs = Date.now();
     alarmSwellTimer = setInterval(() => {
       const prog = Math.min(1.0, (Date.now() - startMs) / (swellSeconds * 1000));
-      alarmPlayer.volume = Math.max(0.02, Math.min(1.0, prog));
+      alarmPlayer.volume = Math.max(0.04, Math.min(1.0, prog));
 
       if (rainPlayer) {
         rainPlayer.volume = getTargetRainVolume();
@@ -1165,7 +1170,6 @@ powerBtn.addEventListener('click', () => {
     setupMediaSession();
   } else {
     isPlaying = true;
-    // Build track synchronously if not built yet so .play() succeeds inside mobile tap gesture
     if (!currentRainBlobUrl || !rainPlayer.src) {
       rebuildRainTrackNow();
     }
@@ -1238,12 +1242,13 @@ synthPanel.addEventListener('click', (e) => {
   }
 });
 
-// Master Volume adjusts hardware volume immediately without touching the audio stream
+// Master Volume updates both hardware volume immediately and mastering drive
 masterSlider.addEventListener('input', () => {
   document.getElementById('val-master').textContent = `${masterSlider.value}%`;
   if (rainPlayer) {
     rainPlayer.volume = getTargetRainVolume();
   }
+  updateParameters();
 });
 
 [bedSlider, toneSlider, foliageSlider, distanceSlider, depthSlider].forEach(el => {
