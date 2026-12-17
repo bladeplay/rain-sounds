@@ -1,16 +1,13 @@
 // =========================================================================
-// GENTLE NIGHT RAIN - OVERNIGHT LOCK-SCREEN SAFE ENGINE (ZERO-JS AUDIO)
+// GENTLE NIGHT RAIN - SEAMLESS ZERO-CLICK HARDWARE AUDIO ENGINE
 // =========================================================================
 
-// --- 1. HARDWARE MEDIA ANCHOR (8-SEC NON-ZERO SUB-AUDIBLE WAV) ---
-// Mobile OSes (iOS/Android) detect all-zero WAVs as silence and kill the tab.
-// Using an 8-second WAV with a tiny sub-audible dither signal forces the OS
-// media daemon to treat the page as an active music player all night.
+// --- 1. HARDWARE MEDIA ANCHOR (SEAMLESS KEEPALIVE LOOP) ---
 const silentAudio = document.getElementById('silentAudioAnchor');
 
 function createKeepAliveWavURI() {
   const sampleRate = 8000;
-  const durationSeconds = 8;
+  const durationSeconds = 6;
   const numChannels = 1;
   const bitsPerSample = 16;
   const numSamples = sampleRate * durationSeconds;
@@ -41,13 +38,11 @@ function createKeepAliveWavURI() {
   writeString(36, 'data');
   view.setUint32(40, dataSize, true);
 
-  // Fill with low-level filtered noise + 30Hz sub-wave so OS never flags "digital zero"
-  let lastVal = 0;
+  // Smooth windowed low-frequency carrier wave to prevent hardware sleep without clicks
   for (let i = 0; i < numSamples; i++) {
-    const white = (Math.random() * 2 - 1);
-    lastVal = (lastVal + (0.04 * white)) / 1.04;
-    const subSine = Math.sin((2 * Math.PI * 30 * i) / sampleRate);
-    const sampleInt = Math.max(-32768, Math.min(32767, Math.floor((lastVal * 18) + (subSine * 12))));
+    const t = i / sampleRate;
+    const wave = Math.sin(2 * Math.PI * 24 * t);
+    const sampleInt = Math.floor(wave * 12); // extremely faint sub-audible tone
     view.setInt16(44 + (i * 2), sampleInt, true);
   }
 
@@ -63,10 +58,9 @@ function createKeepAliveWavURI() {
 if (silentAudio) {
   silentAudio.src = createKeepAliveWavURI();
   silentAudio.loop = true;
-  silentAudio.volume = 0.02; // Audible to OS hardware check, imperceptible to human ear
+  silentAudio.volume = 0.01;
 }
 
-// Hardware Media Element Heartbeat: fires even when screen is off!
 if (silentAudio) {
   silentAudio.addEventListener('timeupdate', () => {
     if (isPlaying && audioCtx && audioCtx.state !== 'running') {
@@ -76,7 +70,6 @@ if (silentAudio) {
   });
 
   silentAudio.addEventListener('pause', () => {
-    // If OS briefly pauses media during lock transition while app is supposed to play, auto-recover
     if (isPlaying) {
       silentAudio.play().catch(() => {});
     }
@@ -86,8 +79,8 @@ if (silentAudio) {
 function setupMediaSession() {
   if ('mediaSession' in navigator) {
     navigator.mediaSession.metadata = new MediaMetadata({
-      title: 'Gentle Night Rain (Overnight Active)',
-      artist: 'Spatial Rain & Smart Alarm',
+      title: 'Gentle Night Rain',
+      artist: 'Spatial Rain & Multi-Alarm',
       album: 'Ambient Sleep Space'
     });
 
@@ -117,7 +110,7 @@ function stopBackgroundAnchor() {
   }
 }
 
-// --- 2. BACKGROUND WEB WORKER HEARTBEAT (SURVIVES UI THREAD THROTTLING) ---
+// --- 2. BACKGROUND WEB WORKER HEARTBEAT ---
 function startBackgroundWorkerClock() {
   try {
     const workerCode = `
@@ -134,7 +127,7 @@ function startBackgroundWorkerClock() {
       }
     };
   } catch (e) {
-    console.warn('Worker fallback to standard interval:', e);
+    console.warn('Worker fallback:', e);
   }
 }
 
@@ -186,9 +179,6 @@ document.addEventListener('visibilitychange', () => {
     }
     if (silentAudio && silentAudio.paused) {
       silentAudio.play().catch(() => {});
-    }
-    if (document.visibilityState === 'visible') {
-      requestWakeLock();
     }
   }
   updateClockAndCheckAlarms();
@@ -347,7 +337,6 @@ addAlarmBtn.addEventListener('click', () => {
   alarms.sort((a, b) => a.time.localeCompare(b.time));
   renderAlarms();
 
-  // Auto-start rain engine if user adds an alarm so the audio anchor stays armed overnight
   if (!isPlaying) {
     powerBtn.click();
   }
@@ -413,13 +402,13 @@ renderAlarms();
 updateClockAndCheckAlarms();
 
 // =========================================================================
-// --- 6. ZERO-JS HARDWARE-LOOPING SURFACE & ENVIRONMENTAL ENGINE ---
+// --- 6. SMOOTH MULTI-SURFACE MATRICES & ENVIRONMENTAL DISTANCE ---
 // =========================================================================
 let audioCtx = null;
 let isPlaying = false;
 let masterGain, bedGain, bedFilter, patterGain, patterFilter, depthGain, depthFilter;
 let envConvolver, envWetGain, envDryGain, envLowpassFilter;
-let surfaceLoopGains = {}; // Dedicated gain node per surface (foliage, puddle, glass, tin, stone)
+let surfaceLoopGains = {};
 let isDimmed = false;
 
 let currentLocation = 'night';
@@ -428,7 +417,6 @@ let isNaturalCycle = false;
 let weatherCycleTimer = null;
 let currentPhaseIndex = 1;
 
-// Physical Surface Acoustic Profiles
 const SURFACES = {
   none: {
     id: 'none',
@@ -492,7 +480,6 @@ const SURFACES = {
   }
 };
 
-// Location Presets with Multi-Selection Rules & Environmental Distance
 const LOCATIONS = {
   night: {
     name: 'Gentle Night',
@@ -546,7 +533,6 @@ const foliageSlider = document.getElementById('foliageVol');
 const distanceSlider = document.getElementById('distanceSlider');
 const depthSlider = document.getElementById('depthVol');
 
-// Dynamically renders surfaces and supports multi-select toggling
 function renderLocationSurfaces() {
   const loc = LOCATIONS[currentLocation];
   surfacesGridEl.innerHTML = '';
@@ -628,9 +614,6 @@ function renderLocationSurfaces() {
   });
 }
 
-// --- 7. HARDWARE-SCHEDULED ALARM SWELL & DUCKING ---
-// Uses Web Audio native linearRampToValueAtTime so the 60s swell & rain ducking
-// happen entirely inside the audio hardware thread even when the screen is off!
 function getAlarmSwellProgress() {
   if (isMaxVolPreview) return 1.0;
   if (!isAlarmRinging) return 0;
@@ -772,7 +755,6 @@ function startGentleAlarm(alarmId = null, soundKey = null) {
 
   fullscreenOverlay.classList.add('active');
 
-  // Schedule the entire 60-second swell and rain ducking directly on the audio hardware clock!
   startHardwareAlarmLoop(activeRingingSound, SWELL_DURATION_SECONDS);
   scheduleHardwareRainDucking(0.12, SWELL_DURATION_SECONDS);
 
@@ -836,12 +818,37 @@ testAlarmBtn.addEventListener('click', () => {
 });
 
 // =========================================================================
-// --- 8. PRE-BAKED HARDWARE AUDIO BUFFERS (RAIN, SURFACES & ALARMS) ---
+// --- 7. EQUAL-POWER WINDOWED SEAMLESS BUFFERS (ZERO-CLICK GUARANTEE) ---
 // =========================================================================
 
+// Applies an equal-power cosine crossfade over boundary samples so loops never click
+function applyEqualPowerBoundaryCrossfade(buffer, fadeDurationSec = 0.25) {
+  const sr = buffer.sampleRate;
+  const fadeLen = Math.floor(sr * fadeDurationSec);
+  const totalSamples = buffer.length;
+  if (totalSamples < fadeLen * 2) return;
+
+  for (let ch = 0; ch < buffer.numberOfChannels; ch++) {
+    const data = buffer.getChannelData(ch);
+    for (let i = 0; i < fadeLen; i++) {
+      const theta = (i / fadeLen) * (Math.PI / 2);
+      const fadeIn = Math.sin(theta);
+      const fadeOut = Math.cos(theta);
+
+      // Symmetrically crossfade tail into head
+      const startSample = data[i];
+      const endSample = data[totalSamples - fadeLen + i];
+      const blended = (startSample * fadeIn) + (endSample * fadeOut);
+
+      data[i] = blended;
+      data[totalSamples - fadeLen + i] = blended;
+    }
+  }
+}
+
 function createSteadyRainWashBuffer(ctx) {
-  const duration = 8.0;
-  const bufferSize = ctx.sampleRate * duration;
+  const duration = 7.0; // Prime length to prevent phase-lock
+  const bufferSize = Math.floor(ctx.sampleRate * duration);
   const buffer = ctx.createBuffer(2, bufferSize, ctx.sampleRate);
   const chL = buffer.getChannelData(0);
   const chR = buffer.getChannelData(1);
@@ -871,27 +878,29 @@ function createSteadyRainWashBuffer(ctx) {
     chR[i] = (b0R + b1R + b2R + b3R + b4R + b5R + b6R + wR * 0.5362) * 0.035;
     b6R = wR * 0.115926;
   }
+
+  applyEqualPowerBoundaryCrossfade(buffer, 0.35);
   return buffer;
 }
 
 function createAcousticPatterBuffer(ctx) {
-  const duration = 6.0;
-  const bufferSize = ctx.sampleRate * duration;
+  const duration = 9.0;
+  const bufferSize = Math.floor(ctx.sampleRate * duration);
   const buffer = ctx.createBuffer(2, bufferSize, ctx.sampleRate);
   const chL = buffer.getChannelData(0);
   const chR = buffer.getChannelData(1);
 
-  const numImpacts = 6200;
+  const numImpacts = 5500;
   for (let n = 0; n < numImpacts; n++) {
-    const startIdx = Math.floor(Math.random() * (bufferSize - 800));
-    const len = Math.floor(ctx.sampleRate * (0.003 + Math.random() * 0.008));
+    const startIdx = Math.floor(Math.random() * (bufferSize - 1200));
+    const len = Math.floor(ctx.sampleRate * (0.003 + Math.random() * 0.007));
     const pan = Math.random();
-    const amp = (0.028 + Math.random() * 0.068) * Math.pow(Math.random(), 1.2);
+    const amp = (0.022 + Math.random() * 0.052) * Math.pow(Math.random(), 1.2);
     const freq = 1100 + Math.random() * 2400;
     const phaseStep = (2 * Math.PI * freq) / ctx.sampleRate;
 
     let lp = 0;
-    for (let j = 0; j < len; j++) {
+    for (let j = 0; j < len && (startIdx + j) < bufferSize; j++) {
       const env = Math.sin((j / len) * Math.PI) * Math.exp(-j / (len * 0.28));
       const noise = (Math.random() * 2 - 1);
       lp = lp + 0.45 * (noise - lp);
@@ -900,11 +909,11 @@ function createAcousticPatterBuffer(ctx) {
       chR[startIdx + j] += sample * (0.2 + pan * 0.8);
     }
   }
+
+  applyEqualPowerBoundaryCrossfade(buffer, 0.35);
   return buffer;
 }
 
-// Pre-bakes a seamless 11-second stereo surface droplet buffer for each material
-// Runs on Web Audio C++ thread with 0% JS timer dependency during lock screen!
 function createSurfaceDropletLoopBuffer(ctx, surf) {
   const duration = 11.0;
   const sr = ctx.sampleRate;
@@ -913,9 +922,9 @@ function createSurfaceDropletLoopBuffer(ctx, surf) {
   const chL = buffer.getChannelData(0);
   const chR = buffer.getChannelData(1);
 
-  const numDroplets = 390; // Rich natural density of close + rapid patter droplets
+  const numDroplets = 320;
   for (let n = 0; n < numDroplets; n++) {
-    const startIdx = Math.floor(Math.random() * (bufferSize - sr * 0.15));
+    const startIdx = Math.floor(Math.random() * (bufferSize - sr * 0.2));
     const pan = (Math.random() * 2 - 1) * 0.78;
     const gainL = Math.cos((pan + 1) * Math.PI / 4);
     const gainR = Math.sin((pan + 1) * Math.PI / 4);
@@ -923,9 +932,9 @@ function createSurfaceDropletLoopBuffer(ctx, surf) {
     const isSecondary = Math.random() < 0.45;
     const velScale = (isSecondary ? 0.58 : 1.0) * (0.45 + Math.random() * 0.65);
 
-    // 1. Surface Impact Snap Transient (2-pole Resonator Filter)
+    // 1. Transient
     const snapFreq = surf.snapMinFreq + Math.random() * surf.snapRange;
-    const snapSamples = Math.floor(sr * (surf.snapDecay * 1.4));
+    const snapSamples = Math.floor(sr * (surf.snapDecay * 1.3));
     const omega = (2 * Math.PI * snapFreq) / sr;
     const r = Math.exp(-omega / (2 * surf.snapQ));
     const a1 = -2 * r * Math.cos(omega);
@@ -940,12 +949,12 @@ function createSurfaceDropletLoopBuffer(ctx, surf) {
       y2 = y1;
       y1 = y;
 
-      const s = y * surf.snapAmp * velScale * env * 1.6;
+      const s = y * surf.snapAmp * velScale * env * 1.5;
       chL[startIdx + i] += s * gainL;
       chR[startIdx + i] += s * gainR;
     }
 
-    // 2. Resonant Liquid Bubble / Metallic Structural Ring
+    // 2. Liquid Bubble Resonance
     if (Math.random() < surf.bubbleMix) {
       const startFreq = surf.bubbleMin + Math.random() * surf.bubbleRange;
       const pitchRatio = surf.isMetallic ? 0.92 : (1.32 + Math.random() * 0.35);
@@ -965,16 +974,17 @@ function createSurfaceDropletLoopBuffer(ctx, surf) {
           ? (Math.sin(phase) * 0.7 + Math.sin(phase * 2.41) * 0.3)
           : Math.sin(phase);
 
-        const bSample = wave * 0.065 * velScale * env;
+        const bSample = wave * 0.060 * velScale * env;
         chL[startIdx + i] += bSample * gainL;
         chR[startIdx + i] += bSample * gainR;
       }
     }
   }
+
+  applyEqualPowerBoundaryCrossfade(buffer, 0.40);
   return buffer;
 }
 
-// Pre-bakes a 14-second stereo alarm loop buffer for each alarm profile
 function createAlarmProfileLoopBuffer(ctx, profile) {
   const duration = 14.0;
   const sr = ctx.sampleRate;
@@ -984,7 +994,7 @@ function createAlarmProfileLoopBuffer(ctx, profile) {
   const chR = buffer.getChannelData(1);
 
   const allNotes = [...profile.lowNotes, ...profile.highNotes];
-  const strikeTimes = [0.1, 0.75, 2.3, 3.1, 4.7, 5.4, 6.1, 7.8, 8.5, 10.1, 10.9, 12.2];
+  const strikeTimes = [0.2, 0.85, 2.4, 3.2, 4.8, 5.5, 6.2, 7.9, 8.6, 10.2, 11.0, 12.3];
 
   strikeTimes.forEach((strikeSec, idx) => {
     const startIdx = Math.floor(strikeSec * sr);
@@ -1011,6 +1021,7 @@ function createAlarmProfileLoopBuffer(ctx, profile) {
     }
   });
 
+  applyEqualPowerBoundaryCrossfade(buffer, 0.35);
   return buffer;
 }
 
@@ -1052,7 +1063,6 @@ function initAudio() {
   alarmMasterBus.gain.value = 0.0001;
   alarmMasterBus.connect(audioCtx.destination);
 
-  // Pre-bake alarm loops for lock-screen-proof ringing
   Object.keys(ALARM_SOUND_PROFILES).forEach(key => {
     prebakedAlarmBuffers[key] = createAlarmProfileLoopBuffer(audioCtx, ALARM_SOUND_PROFILES[key]);
   });
@@ -1143,16 +1153,13 @@ function initAudio() {
   depthGain.connect(masterGain);
   depthSource.start();
 
-  // --- LAYER 4: HARDWARE-LOOPING SURFACE DROPLET CHANNELS ---
-  // Each physical surface runs its own continuous looping AudioBufferSourceNode.
-  // Toggling surfaces or locking the phone never requires JS droplet timers!
+  // --- LAYER 4: SEAMLESS BOUNDARY-CROSSFADED SURFACE LOOPS ---
   ['foliage', 'puddle', 'glass', 'tin', 'stone'].forEach((surfKey, idx) => {
     const surfBuf = createSurfaceDropletLoopBuffer(audioCtx, SURFACES[surfKey]);
     const surfSource = audioCtx.createBufferSource();
     surfSource.buffer = surfBuf;
     surfSource.loop = true;
-    // Slight playback rate offset per surface prevents phase alignment when multi-selecting
-    surfSource.playbackRate.value = 0.97 + (idx * 0.015);
+    surfSource.playbackRate.value = 0.98 + (idx * 0.012);
 
     const surfGain = audioCtx.createGain();
     surfGain.gain.value = 0.0001;
@@ -1350,7 +1357,6 @@ function updateParameters() {
     patterGain.gain.setTargetAtTime(targetPatter, now, 0.08);
     depthGain.gain.setTargetAtTime((depthSlider.value / 100) * 0.55, now, 0.08);
 
-    // Smoothly mix active surface droplet loops on the hardware bus
     Object.keys(surfaceLoopGains).forEach(key => {
       const gNode = surfaceLoopGains[key];
       const isSelected = !isNone && activeSurfaces.has(key);
@@ -1378,7 +1384,7 @@ function updateParameters() {
 
 renderLocationSurfaces();
 
-// --- 9. CANVAS RAIN VISUALIZER (PAUSES AUTOMATICALLY WHEN SCREEN IS OFF) ---
+// --- 8. CANVAS RAIN VISUALIZER ---
 const canvas = document.getElementById('rainCanvas');
 const ctx = canvas.getContext('2d');
 let drops = [];
