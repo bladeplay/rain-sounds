@@ -1,5 +1,5 @@
 // =========================================================================
-// GENTLE NIGHT RAIN - HIGH-OUTPUT LOUD MASTERING & CONTINUOUS AUDIO ENGINE
+// GENTLE NIGHT RAIN - CONTINUOUS AUDIO & NON-STOPPING ALARM ENGINE
 // =========================================================================
 
 // Clear any stale Service Worker caches so updates apply immediately on mobile
@@ -7,7 +7,7 @@ if ('caches' in window) {
   caches.keys().then(keys => keys.forEach(k => caches.delete(k))).catch(() => {});
 }
 
-// --- 1. SINGLE NATIVE HARDWARE AUDIO PLAYER (100% MOBILE & LOCK-SCREEN SAFE) ---
+// --- 1. NATIVE HARDWARE AUDIO PLAYERS (LOCK-SCREEN SAFE) ---
 let rainPlayer = document.getElementById('rainPlayer')
   || document.getElementById('rainPlayerA')
   || document.getElementById('silentAudioAnchor');
@@ -36,13 +36,11 @@ alarmPlayer.style.display = 'none';
 let currentRainBlobUrl = null;
 let currentAlarmBlobUrl = null;
 
-// Mobile-safe parameters:
-// 30-second circularly-wrapped stereo block (1.92 MB) chained 10 times = 19.2 MB WAV (5 minutes per hardware cycle).
 const SAMPLE_RATE = 16000;
 const BLOCK_SECONDS = 30.0;
 const CHAIN_BLOCKS = 10;
 
-// --- 2. HIGH-VOLUME SEAMLESS CIRCULAR WAV GENERATOR ---
+// --- 2. SEAMLESS CIRCULAR WAV GENERATOR ---
 function generateSeamlessRainWavBlob(params) {
   const sr = SAMPLE_RATE;
   const numSamples = Math.floor(sr * BLOCK_SECONDS);
@@ -55,11 +53,8 @@ function generateSeamlessRainWavBlob(params) {
   const distNorm = params.distance / 100;
   const depthNorm = params.depth / 100;
   const distAtten = 1.0 - (distNorm * 0.40);
-
-  // Master Boost Multiplier (Scales with Master Slider so 100% gives maximum hardware loudness)
   const masterBoost = 0.65 + (params.master / 100) * 1.15;
 
-  // 1. CONTINUOUS PINK NOISE WASH + DEPTH (3.5x Louder Gain + 1.5s Circular Crossfade Tail)
   const fadeSamples = Math.floor(sr * 1.5);
   const totalGen = numSamples + fadeSamples;
 
@@ -112,7 +107,6 @@ function generateSeamlessRainWavBlob(params) {
     }
   }
 
-  // Helper: Circularly-wrapped modal impact (3x louder strike energy)
   const airDamp = 1.0 - (distNorm * 0.38);
   function addCircularModalStrike(startIdx, startFreq, endFreq, decaySec, amp, gainL, gainR) {
     const samples = Math.floor(sr * decaySec * 2.4);
@@ -134,7 +128,6 @@ function generateSeamlessRainWavBlob(params) {
     }
   }
 
-  // 2. HIGH-OUTPUT CIRCULAR MICRO-DROPLET PATTER & PHYSICAL SURFACE IMPACTS
   if (!params.isNone && foliageNorm > 0.01) {
     const numPatterGrains = Math.floor(4500 * foliageNorm);
     for (let n = 0; n < numPatterGrains; n++) {
@@ -280,7 +273,6 @@ function generateSeamlessRainWavBlob(params) {
     });
   }
 
-  // 3. ENCODE 30-SECOND SEAMLESS PCM BLOCK WITH HIGH-OUTPUT MASTERING DRIVE
   const numChannels = 2;
   const blockAlign = numChannels * 2;
   const singleChunkByteSize = numSamples * blockAlign;
@@ -310,7 +302,6 @@ function generateSeamlessRainWavBlob(params) {
   const pcmView = new DataView(pcmBuffer);
   let offset = 0;
   for (let i = 0; i < numSamples; i++) {
-    // High-output analog soft-clipping mastering stage pushes audio up to 98% full scale
     const sL = Math.tanh(chL[i] * masterBoost * 1.75) * 0.98;
     const sR = Math.tanh(chR[i] * masterBoost * 1.75) * 0.98;
     pcmView.setInt16(offset, sL < 0 ? sL * 0x8000 : sL * 0x7FFF, true);
@@ -328,27 +319,37 @@ function generateSeamlessRainWavBlob(params) {
   return new Blob(parts, { type: 'audio/wav' });
 }
 
-// --- 3. MEDIASESSION & BACKGROUND CLOCK HEARTBEAT ---
+// --- 3. VOLUME DUCKING WITH SAFE MINIMUM FLOOR ---
 function getTargetRainVolume() {
-  // Curve the hardware volume so even 50-100% delivers strong, loud output
   const norm = Math.max(0.01, Math.min(1.0, masterSlider.value / 100));
   const boostedVol = Math.pow(norm, 0.7);
-  if (isMaxVolPreview) return Math.max(0.01, boostedVol * 0.12);
+
+  if (isMaxVolPreview) {
+    // Keep rain alive at safe minimum 18% so hardware decoder does not suspend
+    return Math.max(0.18, boostedVol * 0.22);
+  }
   if (isAlarmRinging) {
-    const duck = Math.max(0.12, 1.0 - getAlarmSwellProgress() * 0.88);
-    return Math.max(0.01, boostedVol * duck);
+    const swellProgress = getAlarmSwellProgress();
+    // Smoothly duck rain down to 22% during swell, never dropping to 0
+    const duck = Math.max(0.22, 1.0 - swellProgress * 0.78);
+    return Math.max(0.18, boostedVol * duck);
   }
   return boostedVol;
 }
 
-rainPlayer.addEventListener('timeupdate', () => {
-  updateClockAndCheckAlarms();
-});
-
+// Watchdog: If the OS or another audio element pauses the rain while isPlaying is active, immediately resume it
 rainPlayer.addEventListener('pause', () => {
   if (isPlaying) {
-    rainPlayer.play().catch(() => {});
+    setTimeout(() => {
+      if (isPlaying && rainPlayer.paused) {
+        rainPlayer.play().catch(() => {});
+      }
+    }, 50);
   }
+});
+
+rainPlayer.addEventListener('timeupdate', () => {
+  updateClockAndCheckAlarms();
 });
 
 function setupMediaSession() {
@@ -634,9 +635,7 @@ startBackgroundWorkerClock();
 renderAlarms();
 updateClockAndCheckAlarms();
 
-// =========================================================================
-// --- 7. ACCURATE PHYSICAL SURFACE & LOCATION DEFINITIONS ---
-// =========================================================================
+// --- 7. PHYSICAL SURFACE & LOCATION DEFINITIONS ---
 let isPlaying = false;
 let isDimmed = false;
 
@@ -825,10 +824,7 @@ function renderLocationSurfaces() {
   });
 }
 
-// =========================================================================
 // --- 8. SYNCHRONOUS & DEBOUNCED TRACK BUILDER ---
-// =========================================================================
-
 function updateUiLabelsOnly() {
   const isNone = activeSurfaces.has('none') || activeSurfaces.size === 0;
   document.getElementById('val-master').textContent = `${masterSlider.value}%`;
@@ -887,10 +883,7 @@ function updateParameters() {
   }, 220);
 }
 
-// =========================================================================
-// --- 9. HIGH-VOLUME ALARM SWELL & DUCKING ---
-// =========================================================================
-
+// --- 9. HIGH-VOLUME ALARM SWELL & SAFE DUCKING ---
 function buildAlarmLoopWavBlob(profile) {
   const sr = SAMPLE_RATE;
   const dur = 14.0;
@@ -920,7 +913,6 @@ function buildAlarmLoopWavBlob(profile) {
 
       const mainWave = Math.sin(2 * Math.PI * freq * t);
       const harmWave = Math.sin(2 * Math.PI * harmFreq * t);
-      // 3x Boosted alarm note amplitude
       const sample = (mainWave * 0.72 * envMain) + (harmWave * 0.24 * envHarm);
 
       chL[cIdx] += sample * gainL;
@@ -956,7 +948,6 @@ function buildAlarmLoopWavBlob(profile) {
   const pcmView = new DataView(pcm);
   let offset = 0;
   for (let i = 0; i < numSamples; i++) {
-    // Full-scale alarm limiter (98% digital ceiling)
     const sL = Math.tanh(chL[i] * 1.8) * 0.98;
     const sR = Math.tanh(chR[i] * 1.8) * 0.98;
     pcmView.setInt16(offset, sL < 0 ? sL * 0x8000 : sL * 0x7FFF, true);
@@ -1000,8 +991,12 @@ function startHardwareAlarmLoop(soundKey, swellSeconds) {
       const prog = Math.min(1.0, (Date.now() - startMs) / (swellSeconds * 1000));
       alarmPlayer.volume = Math.max(0.04, Math.min(1.0, prog));
 
+      // Keep rain playing continuously with gentle background ducking
       if (rainPlayer) {
         rainPlayer.volume = getTargetRainVolume();
+        if (rainPlayer.paused && isPlaying) {
+          rainPlayer.play().catch(() => {});
+        }
       }
 
       if (prog >= 1.0) clearInterval(alarmSwellTimer);
@@ -1011,6 +1006,9 @@ function startHardwareAlarmLoop(soundKey, swellSeconds) {
     alarmPlayer.play().catch(() => {});
     if (rainPlayer) {
       rainPlayer.volume = getTargetRainVolume();
+      if (rainPlayer.paused && isPlaying) {
+        rainPlayer.play().catch(() => {});
+      }
     }
   }
 }
@@ -1020,9 +1018,6 @@ function stopHardwareAlarmLoop() {
   if (alarmPlayer) {
     alarmPlayer.pause();
     alarmPlayer.currentTime = 0;
-  }
-  if (rainPlayer && isPlaying) {
-    rainPlayer.volume = getTargetRainVolume();
   }
 }
 
@@ -1034,6 +1029,11 @@ function stopMaxVolPreview() {
 
   if (!isAlarmRinging) {
     stopHardwareAlarmLoop();
+    // Restore full rain volume and verify it is running
+    if (rainPlayer && isPlaying) {
+      rainPlayer.volume = getTargetRainVolume();
+      if (rainPlayer.paused) rainPlayer.play().catch(() => {});
+    }
   }
 }
 
@@ -1074,12 +1074,17 @@ function startGentleAlarm(alarmId = null, soundKey = null) {
   fullscreenOverlay.classList.add('active');
   startHardwareAlarmLoop(activeRingingSound, SWELL_DURATION_SECONDS);
 
+  // Guarantee rain keeps playing alongside the ringing alarm
+  if (rainPlayer && isPlaying && rainPlayer.paused) {
+    rainPlayer.play().catch(() => {});
+  }
+
   const soundObj = ALARM_SOUND_PROFILES[activeRingingSound] || ALARM_SOUND_PROFILES.chimes;
 
   swellUiInterval = setInterval(() => {
     const prog = getAlarmSwellProgress();
     const pct = Math.max(1, Math.round(prog * 100));
-    const rainPct = Math.max(12, Math.round((1.0 - prog * 0.88) * 100));
+    const rainPct = Math.max(18, Math.round((1.0 - prog * 0.78) * 100));
 
     overlaySwellText.textContent = `✨ ${soundObj.name}: ${pct}% | 🌧️ Rain: ${rainPct}%`;
     overlaySwellFill.style.width = `${pct}%`;
@@ -1093,6 +1098,14 @@ function stopRingingChimes() {
 
   fullscreenOverlay.classList.remove('active');
   overlaySwellFill.style.width = '1%';
+
+  // RESUME RAIN IMMEDIATELY: Ensure rain returns to full volume and keeps playing
+  if (rainPlayer && isPlaying) {
+    rainPlayer.volume = getTargetRainVolume();
+    if (rainPlayer.paused) {
+      rainPlayer.play().catch(() => {});
+    }
+  }
 }
 
 giantSnoozeBtn.addEventListener('click', () => {
@@ -1180,7 +1193,7 @@ powerBtn.addEventListener('click', () => {
       requestWakeLock();
       setupMediaSession();
     }).catch(err => {
-      console.warn('Mobile playback error, rebuilding:', err);
+      console.warn('Playback gesture required:', err);
       rebuildRainTrackNow();
     });
   }
@@ -1242,7 +1255,6 @@ synthPanel.addEventListener('click', (e) => {
   }
 });
 
-// Master Volume updates both hardware volume immediately and mastering drive
 masterSlider.addEventListener('input', () => {
   document.getElementById('val-master').textContent = `${masterSlider.value}%`;
   if (rainPlayer) {
@@ -1298,7 +1310,7 @@ function animateNightRain() {
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
     const baseIntensity = isPlaying ? (Number(bedSlider.value) / 100) : 0.2;
-    const duckFactor = (isAlarmRinging || isMaxVolPreview) ? Math.max(0.15, 1.0 - (getAlarmSwellProgress() * 0.85)) : 1.0;
+    const duckFactor = (isAlarmRinging || isMaxVolPreview) ? Math.max(0.18, 1.0 - (getAlarmSwellProgress() * 0.78)) : 1.0;
     const intensity = baseIntensity * duckFactor;
     const activeCount = Math.floor(drops.length * intensity);
 
