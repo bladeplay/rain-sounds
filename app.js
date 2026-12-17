@@ -1,54 +1,76 @@
 // =========================================================================
-// GENTLE NIGHT RAIN - EXACT WEB AUDIO SYNTHESIS + LOCK-SCREEN WAV ENGINE
+// GENTLE NIGHT RAIN - COMPLETE GAPLESS PING-PONG & PHYSICAL SURFACE ENGINE
 // =========================================================================
 
-// Supports both #rainPlayer (new HTML) and #silentAudioAnchor (original HTML)
-const rainPlayer = document.getElementById('rainPlayer') || document.getElementById('silentAudioAnchor');
+// --- 1. DUAL PING-PONG HARDWARE AUDIO PLAYERS (ZERO GAP & LOCK-SCREEN SAFE) ---
+let playerA = document.getElementById('rainPlayerA') || document.getElementById('rainPlayer') || document.getElementById('silentAudioAnchor');
+let playerB = document.getElementById('rainPlayerB');
 let alarmPlayer = document.getElementById('alarmPlayer');
+
+if (!playerA) {
+  playerA = document.createElement('audio');
+  playerA.id = 'rainPlayerA';
+  document.body.appendChild(playerA);
+}
+if (!playerB) {
+  playerB = document.createElement('audio');
+  playerB.id = 'rainPlayerB';
+  document.body.appendChild(playerB);
+}
 if (!alarmPlayer) {
   alarmPlayer = document.createElement('audio');
   alarmPlayer.id = 'alarmPlayer';
-  alarmPlayer.playsInline = true;
-  alarmPlayer.preload = 'auto';
-  alarmPlayer.style.display = 'none';
   document.body.appendChild(alarmPlayer);
 }
 
-if (rainPlayer) {
-  rainPlayer.loop = true;
-}
+[playerA, playerB, alarmPlayer].forEach(el => {
+  el.playsInline = true;
+  el.preload = 'auto';
+  el.style.display = 'none';
+  el.loop = false; // Handled by gapless ping-pong overlap
+});
+alarmPlayer.loop = true;
 
-// --- 1. AUDIOBUFFER TO 16-BIT STEREO WAV BLOB CONVERTER ---
+let activePlayer = playerA;
+let inactivePlayer = playerB;
+let isCrossfading = false;
+let gaplessTimer = null;
+let currentRainBlobUrl = null;
+let currentAlarmBlobUrl = null;
+
+const SAMPLE_RATE = 44100;
+const LOOP_DURATION = 12.0;
+const OVERLAP_SECONDS = 1.8;
+
+// --- 2. AUDIOBUFFER TO 16-BIT STEREO WAV BLOB CONVERTER ---
 function audioBufferToWavBlob(audioBuffer) {
   const numChannels = audioBuffer.numberOfChannels;
   const sampleRate = audioBuffer.sampleRate;
   const numSamples = audioBuffer.length;
-  const bitsPerSample = 16;
-  const blockAlign = numChannels * (bitsPerSample / 8);
-  const byteRate = sampleRate * blockAlign;
+  const blockAlign = numChannels * 2;
   const dataSize = numSamples * blockAlign;
 
   const buffer = new ArrayBuffer(44 + dataSize);
   const view = new DataView(buffer);
 
-  function writeString(offset, string) {
-    for (let i = 0; i < string.length; i++) {
-      view.setUint8(offset + i, string.charCodeAt(i));
+  function writeStr(offset, str) {
+    for (let i = 0; i < str.length; i++) {
+      view.setUint8(offset + i, str.charCodeAt(i));
     }
   }
 
-  writeString(0, 'RIFF');
+  writeStr(0, 'RIFF');
   view.setUint32(4, 36 + dataSize, true);
-  writeString(8, 'WAVE');
-  writeString(12, 'fmt ');
+  writeStr(8, 'WAVE');
+  writeStr(12, 'fmt ');
   view.setUint32(16, 16, true);
   view.setUint16(20, 1, true);
   view.setUint16(22, numChannels, true);
   view.setUint32(24, sampleRate, true);
-  view.setUint32(28, byteRate, true);
+  view.setUint32(28, sampleRate * blockAlign, true);
   view.setUint16(32, blockAlign, true);
-  view.setUint16(34, bitsPerSample, true);
-  writeString(36, 'data');
+  view.setUint16(34, 16, true);
+  writeStr(36, 'data');
   view.setUint32(40, dataSize, true);
 
   const chL = audioBuffer.getChannelData(0);
@@ -60,21 +82,120 @@ function audioBufferToWavBlob(audioBuffer) {
     const sR = Math.max(-1, Math.min(1, chR[i]));
     view.setInt16(offset, sL < 0 ? sL * 0x8000 : sL * 0x7FFF, true);
     offset += 2;
-    if (numChannels > 1) {
-      view.setInt16(offset, sR < 0 ? sR * 0x8000 : sR * 0x7FFF, true);
-      offset += 2;
-    }
+    view.setInt16(offset, sR < 0 ? sR * 0x8000 : sR * 0x7FFF, true);
+    offset += 2;
   }
 
   return new Blob([buffer], { type: 'audio/wav' });
 }
 
-// --- 2. MEDIASESSION & BACKGROUND CLOCK HEARTBEAT ---
+// --- 3. GAPLESS PING-PONG ENGINE & MEDIASESSION ---
+function getTargetRainVolume() {
+  const baseVol = Math.max(0.01, Math.min(1.0, masterSlider.value / 100));
+  if (isMaxVolPreview) return Math.max(0.01, baseVol * 0.12);
+  if (isAlarmRinging) {
+    const duck = Math.max(0.12, 1.0 - getAlarmSwellProgress() * 0.88);
+    return Math.max(0.01, baseVol * duck);
+  }
+  return baseVol;
+}
+
+// Smoothly crossfades from activePlayer to inactivePlayer without any pause or silence
+function triggerSeamlessCrossfade(newBlobUrl = null, fadeDurationMs = 1500) {
+  if (!isPlaying) {
+    if (newBlobUrl) {
+      playerA.src = newBlobUrl;
+      playerB.src = newBlobUrl;
+    }
+    return;
+  }
+
+  const targetUrl = newBlobUrl || currentRainBlobUrl;
+  if (!targetUrl) return;
+
+  isCrossfading = true;
+  if (inactivePlayer.src !== targetUrl) {
+    inactivePlayer.src = targetUrl;
+  }
+  inactivePlayer.currentTime = 0;
+  inactivePlayer.volume = 0.001;
+
+  const outgoingPlayer = activePlayer;
+  const incomingPlayer = inactivePlayer;
+
+  incomingPlayer.play().then(() => {
+    const startMs = Date.now();
+    const fadeTimer = setInterval(() => {
+      if (!isPlaying) {
+        clearInterval(fadeTimer);
+        outgoingPlayer.pause();
+        incomingPlayer.pause();
+        isCrossfading = false;
+        return;
+      }
+
+      const elapsed = Date.now() - startMs;
+      const prog = Math.min(1.0, elapsed / fadeDurationMs);
+      const targetVol = getTargetRainVolume();
+
+      // Equal-power sine/cosine crossfade keeps volume 100% constant
+      const gainOut = Math.cos(prog * (Math.PI / 2));
+      const gainIn = Math.sin(prog * (Math.PI / 2));
+
+      outgoingPlayer.volume = Math.max(0.001, targetVol * gainOut);
+      incomingPlayer.volume = Math.max(0.001, targetVol * gainIn);
+
+      if (prog >= 1.0) {
+        clearInterval(fadeTimer);
+        outgoingPlayer.pause();
+        outgoingPlayer.currentTime = 0;
+        if (outgoingPlayer.src !== targetUrl) {
+          outgoingPlayer.src = targetUrl;
+        }
+        activePlayer = incomingPlayer;
+        inactivePlayer = outgoingPlayer;
+        activePlayer.volume = targetVol;
+        isCrossfading = false;
+      }
+    }, 35);
+  }).catch(() => {
+    isCrossfading = false;
+  });
+}
+
+function startGaplessLoopMonitor() {
+  if (gaplessTimer) clearInterval(gaplessTimer);
+
+  gaplessTimer = setInterval(() => {
+    updateClockAndCheckAlarms();
+    if (!isPlaying || isCrossfading) return;
+
+    const dur = activePlayer.duration || LOOP_DURATION;
+    const curr = activePlayer.currentTime || 0;
+    const remaining = dur - curr;
+
+    if (remaining <= OVERLAP_SECONDS && currentRainBlobUrl) {
+      triggerSeamlessCrossfade(currentRainBlobUrl, OVERLAP_SECONDS * 1000);
+    }
+  }, 120);
+}
+
+[playerA, playerB].forEach(p => {
+  p.addEventListener('timeupdate', () => {
+    updateClockAndCheckAlarms();
+    if (!isPlaying || isCrossfading || p !== activePlayer) return;
+    const dur = p.duration || LOOP_DURATION;
+    if (dur - p.currentTime <= OVERLAP_SECONDS && currentRainBlobUrl) {
+      triggerSeamlessCrossfade(currentRainBlobUrl, OVERLAP_SECONDS * 1000);
+    }
+  });
+});
+
 function setupMediaSession() {
   if ('mediaSession' in navigator) {
     navigator.mediaSession.metadata = new MediaMetadata({
       title: 'Gentle Night Rain',
-      artist: 'Spatial Rain & Multi-Alarm',
+      artist: 'Continuous Spatial Rain & Smart Alarm',
       album: 'Ambient Sleep Space'
     });
     navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused';
@@ -88,36 +209,16 @@ function setupMediaSession() {
   }
 }
 
-if (rainPlayer) {
-  rainPlayer.addEventListener('timeupdate', () => {
-    updateClockAndCheckAlarms();
-  });
-
-  rainPlayer.addEventListener('pause', () => {
-    if (isPlaying) {
-      rainPlayer.play().catch(() => {});
-    }
-  });
-}
-
 function startBackgroundWorkerClock() {
   try {
-    const workerCode = `
-      setInterval(() => {
-        postMessage('tick');
-      }, 1000);
-    `;
+    const workerCode = `setInterval(() => postMessage('tick'), 1000);`;
     const blob = new Blob([workerCode], { type: 'application/javascript' });
     const worker = new Worker(URL.createObjectURL(blob));
-    worker.onmessage = () => {
-      updateClockAndCheckAlarms();
-    };
-  } catch (e) {
-    console.warn('Worker fallback:', e);
-  }
+    worker.onmessage = () => updateClockAndCheckAlarms();
+  } catch (e) {}
 }
 
-// --- 3. MOBILE WAKE LOCK & HAPTIC FEEDBACK ---
+// --- 4. MOBILE WAKE LOCK & HAPTICS ---
 let wakeLockSentinel = null;
 let wakeLockActive = false;
 const wakeLockBtn = document.getElementById('wakeLockBtn');
@@ -134,9 +235,7 @@ async function requestWakeLock() {
         wakeLockBtn.textContent = '🔋 Screen Sleep: Allowed';
         wakeLockBtn.classList.remove('active-dark');
       });
-    } catch (err) {
-      console.warn('Wake Lock error:', err);
-    }
+    } catch (err) {}
   }
 }
 
@@ -151,16 +250,13 @@ function releaseWakeLock() {
 }
 
 wakeLockBtn.addEventListener('click', () => {
-  if (wakeLockActive) {
-    releaseWakeLock();
-  } else {
-    requestWakeLock();
-  }
+  if (wakeLockActive) releaseWakeLock();
+  else requestWakeLock();
 });
 
 document.addEventListener('visibilitychange', () => {
-  if (isPlaying && rainPlayer && rainPlayer.paused) {
-    rainPlayer.play().catch(() => {});
+  if (isPlaying && activePlayer && activePlayer.paused && !isCrossfading) {
+    activePlayer.play().catch(() => {});
   }
   updateClockAndCheckAlarms();
 });
@@ -171,7 +267,7 @@ function triggerHaptic(pattern = [60]) {
   }
 }
 
-// --- 4. MULTI-SOUND ALARM DEFINITIONS ---
+// --- 5. MULTI-SOUND ALARM DEFINITIONS ---
 const ALARM_SOUND_PROFILES = {
   bowls: {
     name: 'Tibetan Bowls',
@@ -203,7 +299,7 @@ const ALARM_SOUND_PROFILES = {
   }
 };
 
-// --- 5. MULTI-ALARM MANAGER & CLOCK ---
+// --- 6. MULTI-ALARM MANAGER & CLOCK ---
 const clockTimeEl = document.getElementById('clockTime');
 const clockSecondsEl = document.getElementById('clockSeconds');
 const clockDateEl = document.getElementById('clockDate');
@@ -233,7 +329,6 @@ let activeRingingSound = 'chimes';
 let swellUiInterval = null;
 let alarmSwellTimer = null;
 let alarmStartTimeMs = 0;
-let currentAlarmBlobUrl = null;
 
 let alarms = [
   { id: 1, time: '07:00', sound: 'chimes', enabled: true, snoozeUntil: null, lastTriggeredKey: null }
@@ -380,7 +475,7 @@ renderAlarms();
 updateClockAndCheckAlarms();
 
 // =========================================================================
-// --- 6. SMOOTH MULTI-SURFACE MATRICES & ENVIRONMENTAL DISTANCE ---
+// --- 7. ACCURATE PHYSICAL SURFACE & LOCATION DEFINITIONS ---
 // =========================================================================
 let isPlaying = false;
 let isDimmed = false;
@@ -390,11 +485,7 @@ let activeSurfaces = new Set(['none']);
 let isNaturalCycle = false;
 let weatherCycleTimer = null;
 let currentPhaseIndex = 1;
-let currentRainBlobUrl = null;
 
-// Cached base buffers at 44100 Hz so slider updates render in ~25ms
-const SAMPLE_RATE = 44100;
-const LOOP_DURATION = 9.0;
 let cachedWashBuffer = null;
 let cachedPatterBuffer = null;
 let cachedImpulseBuffer = null;
@@ -405,61 +496,43 @@ const SURFACES = {
     id: 'none',
     label: '🌌 Open Night Air',
     hint: 'No Close Surface (Pure Atmospheric Wash)',
-    patterBoost: 0.0,
-    snapMinFreq: 1000, snapRange: 500, snapQ: 1.0, snapDecay: 0.01,
-    snapAmp: 0.0,
-    bubbleMin: 400, bubbleRange: 200, bubbleMix: 0.0,
-    ringDecay: 0.02, isMetallic: false
+    patterBoost: 0.0
   },
   foliage: {
     id: 'foliage',
     label: '🌿 Wet Foliage',
-    hint: 'Canopy Leaves & Forest Drip',
-    patterBoost: 1.15,
-    snapMinFreq: 1100, snapRange: 1100, snapQ: 2.1, snapDecay: 0.038,
-    snapAmp: 0.22,
-    bubbleMin: 480, bubbleRange: 520, bubbleMix: 0.92,
-    ringDecay: 0.038, isMetallic: false
+    hint: 'Broadleaf Rustle & Heavy Canopy Drips',
+    patterBoost: 1.15
   },
   puddle: {
     id: 'puddle',
     label: '🌊 Forest Puddle',
-    hint: 'Deep Water Cavities & Ground Pools',
-    patterBoost: 0.95,
-    snapMinFreq: 580, snapRange: 550, snapQ: 1.7, snapDecay: 0.046,
-    snapAmp: 0.19,
-    bubbleMin: 310, bubbleRange: 420, bubbleMix: 0.98,
-    ringDecay: 0.046, isMetallic: false
+    hint: 'Upward-Chirping Water Cavity Plops',
+    patterBoost: 0.95
   },
   glass: {
     id: 'glass',
     label: '🪟 Window Glass',
-    hint: 'Soft Damped Pane Ticks',
-    patterBoost: 1.25,
-    snapMinFreq: 2500, snapRange: 2100, snapQ: 5.8, snapDecay: 0.018,
-    snapAmp: 0.26,
-    bubbleMin: 980, bubbleRange: 820, bubbleMix: 0.72,
-    ringDecay: 0.024, isMetallic: false
+    hint: 'Crisp Damped Pane Ticks (Muffled Room Interior)',
+    patterBoost: 1.15
   },
   tin: {
     id: 'tin',
     label: '🥫 Roof Tin',
-    hint: 'Overhang / Corrugated Metal Roof Chatter',
-    patterBoost: 1.40,
-    snapMinFreq: 1550, snapRange: 1450, snapQ: 7.2, snapDecay: 0.050,
-    snapAmp: 0.28,
-    bubbleMin: 740, bubbleRange: 680, bubbleMix: 0.88,
-    ringDecay: 0.056, isMetallic: true
+    hint: 'Inharmonic Corrugated Sheet-Metal Ping',
+    patterBoost: 1.35
   },
   stone: {
     id: 'stone',
     label: '🪨 Stone Slab',
-    hint: 'Ledge Slab & Dense Shingle Slap',
-    patterBoost: 1.35,
-    snapMinFreq: 1850, snapRange: 1700, snapQ: 3.9, snapDecay: 0.026,
-    snapAmp: 0.26,
-    bubbleMin: 600, bubbleRange: 640, bubbleMix: 0.68,
-    ringDecay: 0.022, isMetallic: false
+    hint: 'Dense Wet Masonry Ledge Splatter',
+    patterBoost: 1.25
+  },
+  shingles: {
+    id: 'shingles',
+    label: '🪨 Shingles',
+    hint: 'Overhead Slate Shingle & Wooden Rafter Thuds',
+    patterBoost: 1.30
   }
 };
 
@@ -469,32 +542,32 @@ const LOCATIONS = {
     allowedSurfaces: ['none'],
     defaultSurfaces: ['none'],
     multiSelect: false,
-    bed: 78, tone: 1050, foliage: 0, distance: 75, depth: 50,
-    patterFreq: 1200, depthFreq: 260
+    bed: 80, tone: 1050, foliage: 0, distance: 75, depth: 52,
+    patterFreq: 1100, depthFreq: 240, bedHighpassFreq: 210
   },
   canopy: {
     name: 'Forest Canopy',
     allowedSurfaces: ['foliage', 'puddle'],
     defaultSurfaces: ['foliage'],
     multiSelect: true,
-    bed: 62, tone: 980, foliage: 82, distance: 60, depth: 45,
-    patterFreq: 1300, depthFreq: 240
+    bed: 60, tone: 1350, foliage: 82, distance: 55, depth: 45,
+    patterFreq: 1650, depthFreq: 280, bedHighpassFreq: 260
   },
   window: {
     name: 'Window Side',
     allowedSurfaces: ['glass', 'tin', 'stone'],
     defaultSurfaces: ['glass'],
     multiSelect: true,
-    bed: 55, tone: 1650, foliage: 78, distance: 45, depth: 25,
-    patterFreq: 1950, depthFreq: 340
+    bed: 52, tone: 720, foliage: 82, distance: 35, depth: 30,
+    patterFreq: 2400, depthFreq: 190, bedHighpassFreq: 160
   },
   roof: {
     name: 'Cozy Roof',
-    allowedSurfaces: ['tin', 'stone'],
-    defaultSurfaces: ['stone'],
+    allowedSurfaces: ['shingles', 'tin'],
+    defaultSurfaces: ['shingles'],
     multiSelect: false,
-    bed: 76, tone: 820, foliage: 74, distance: 65, depth: 48,
-    patterFreq: 1050, depthFreq: 200
+    bed: 74, tone: 840, foliage: 78, distance: 50, depth: 65,
+    patterFreq: 1150, depthFreq: 175, bedHighpassFreq: 140
   }
 };
 
@@ -542,7 +615,7 @@ function renderLocationSurfaces() {
   if (loc.multiSelect) {
     const activeNames = Array.from(activeSurfaces).map(k => {
       if (currentLocation === 'window') {
-        if (k === 'glass') return 'Glass';
+        if (k === 'glass') return 'Window Glass';
         if (k === 'tin') return 'Roof Tin';
         if (k === 'stone') return 'Stone Slab';
       }
@@ -569,7 +642,7 @@ function renderLocationSurfaces() {
       else if (surfKey === 'stone') btn.textContent = '🪨 Stone Slab Below';
     } else if (currentLocation === 'roof') {
       if (surfKey === 'tin') btn.textContent = '🥫 Roof Tin';
-      else if (surfKey === 'stone') btn.textContent = '🪨 Shingles';
+      else if (surfKey === 'shingles') btn.textContent = '🪨 Shingles';
     } else {
       btn.textContent = s.label;
     }
@@ -598,10 +671,10 @@ function renderLocationSurfaces() {
 }
 
 // =========================================================================
-// --- 7. EXACT WEB AUDIO BUFFER GENERATORS FROM YOUR SCRIPT ---
+// --- 8. PHYSICAL ACOUSTIC SYNTHESIS BUFFERS ---
 // =========================================================================
 
-function applyEqualPowerBoundaryCrossfade(buffer, fadeDurationSec = 0.25) {
+function applyEqualPowerBoundaryCrossfade(buffer, fadeDurationSec = 0.45) {
   const sr = buffer.sampleRate;
   const fadeLen = Math.floor(sr * fadeDurationSec);
   const totalSamples = buffer.length;
@@ -657,7 +730,7 @@ function createSteadyRainWashBuffer(ctx) {
     b6R = wR * 0.115926;
   }
 
-  applyEqualPowerBoundaryCrossfade(buffer, 0.35);
+  applyEqualPowerBoundaryCrossfade(buffer, 0.5);
   return buffer;
 }
 
@@ -668,31 +741,30 @@ function createAcousticPatterBuffer(ctx) {
   const chL = buffer.getChannelData(0);
   const chR = buffer.getChannelData(1);
 
-  const numImpacts = 5500;
+  const numImpacts = 6200;
   for (let n = 0; n < numImpacts; n++) {
-    const startIdx = Math.floor(Math.random() * (bufferSize - 1200));
+    const startIdx = Math.floor(Math.random() * (bufferSize - 1500));
     const len = Math.floor(ctx.sampleRate * (0.003 + Math.random() * 0.007));
     const pan = Math.random();
-    const amp = (0.022 + Math.random() * 0.052) * Math.pow(Math.random(), 1.2);
-    const freq = 1100 + Math.random() * 2400;
-    const phaseStep = (2 * Math.PI * freq) / ctx.sampleRate;
+    const amp = (0.018 + Math.random() * 0.042) * Math.pow(Math.random(), 1.3);
 
     let lp = 0;
+    const cutoff = 0.25 + Math.random() * 0.35;
     for (let j = 0; j < len && (startIdx + j) < bufferSize; j++) {
-      const env = Math.sin((j / len) * Math.PI) * Math.exp(-j / (len * 0.28));
+      const env = Math.sin((j / len) * Math.PI) * Math.exp(-j / (len * 0.3));
       const noise = (Math.random() * 2 - 1);
-      lp = lp + 0.45 * (noise - lp);
-      const sample = (lp * 0.65 + Math.sin(j * phaseStep) * 0.35) * amp * env;
+      lp = lp + cutoff * (noise - lp);
+      const sample = lp * amp * env;
       chL[startIdx + j] += sample * (1 - pan * 0.8);
       chR[startIdx + j] += sample * (0.2 + pan * 0.8);
     }
   }
 
-  applyEqualPowerBoundaryCrossfade(buffer, 0.35);
+  applyEqualPowerBoundaryCrossfade(buffer, 0.5);
   return buffer;
 }
 
-function createSurfaceDropletLoopBuffer(ctx, surf) {
+function createPhysicalSurfaceLoopBuffer(ctx, surfKey) {
   const duration = LOOP_DURATION;
   const sr = ctx.sampleRate;
   const bufferSize = Math.floor(sr * duration);
@@ -700,66 +772,150 @@ function createSurfaceDropletLoopBuffer(ctx, surf) {
   const chL = buffer.getChannelData(0);
   const chR = buffer.getChannelData(1);
 
-  const numDroplets = 270;
-  for (let n = 0; n < numDroplets; n++) {
-    const startIdx = Math.floor(Math.random() * (bufferSize - sr * 0.2));
-    const pan = (Math.random() * 2 - 1) * 0.78;
-    const gainL = Math.cos((pan + 1) * Math.PI / 4);
-    const gainR = Math.sin((pan + 1) * Math.PI / 4);
-
-    const isSecondary = Math.random() < 0.45;
-    const velScale = (isSecondary ? 0.58 : 1.0) * (0.45 + Math.random() * 0.65);
-
-    // 1. Transient (2-pole Resonator)
-    const snapFreq = surf.snapMinFreq + Math.random() * surf.snapRange;
-    const snapSamples = Math.floor(sr * (surf.snapDecay * 1.3));
-    const omega = (2 * Math.PI * snapFreq) / sr;
-    const r = Math.exp(-omega / (2 * surf.snapQ));
+  function addFilteredNoiseImpact(startIdx, freq, Q, decaySec, attackSec, amp, gainL, gainR) {
+    const samples = Math.floor(sr * decaySec * 1.5);
+    const omega = (2 * Math.PI * freq) / sr;
+    const r = Math.exp(-omega / (2 * Q));
     const a1 = -2 * r * Math.cos(omega);
     const a2 = r * r;
     let y1 = 0, y2 = 0;
 
-    for (let i = 0; i < snapSamples && (startIdx + i) < bufferSize; i++) {
-      const tSec = i / sr;
-      const env = Math.min(1.0, tSec / 0.002) * Math.exp(-tSec / (surf.snapDecay * 0.45));
+    for (let i = 0; i < samples && (startIdx + i) < bufferSize; i++) {
+      const t = i / sr;
+      const env = Math.min(1.0, t / attackSec) * Math.exp(-t / (decaySec * 0.4));
       const x = (Math.random() * 2 - 1) * (1 - r);
       const y = x - a1 * y1 - a2 * y2;
       y2 = y1;
       y1 = y;
 
-      const s = y * surf.snapAmp * velScale * env * 1.5;
+      const s = y * amp * env;
       chL[startIdx + i] += s * gainL;
       chR[startIdx + i] += s * gainR;
     }
+  }
 
-    // 2. Liquid Bubble Resonance
-    if (Math.random() < surf.bubbleMix) {
-      const startFreq = surf.bubbleMin + Math.random() * surf.bubbleRange;
-      const pitchRatio = surf.isMetallic ? 0.92 : (1.32 + Math.random() * 0.35);
-      const endFreq = startFreq * pitchRatio;
-      const ringDur = surf.ringDecay * (0.85 + Math.random() * 0.45);
-      const ringSamples = Math.floor(sr * ringDur * 1.5);
-      let phase = 0;
+  if (surfKey === 'foliage') {
+    const numImpacts = 380;
+    for (let n = 0; n < numImpacts; n++) {
+      const startIdx = Math.floor(Math.random() * (bufferSize - sr * 0.2));
+      const pan = (Math.random() * 2 - 1) * 0.82;
+      const gainL = Math.cos((pan + 1) * Math.PI / 4);
+      const gainR = Math.sin((pan + 1) * Math.PI / 4);
+      const vel = 0.35 + Math.random() * 0.65;
 
-      for (let i = 0; i < ringSamples && (startIdx + i) < bufferSize; i++) {
-        const prog = Math.min(1.0, i / (sr * ringDur));
-        const currFreq = startFreq * Math.pow(endFreq / startFreq, prog);
-        phase += (2 * Math.PI * currFreq) / sr;
+      addFilteredNoiseImpact(startIdx, 650 + Math.random() * 550, 1.8, 0.028, 0.003, 0.24 * vel, gainL, gainR);
+      addFilteredNoiseImpact(startIdx, 2200 + Math.random() * 2200, 1.4, 0.042, 0.005, 0.18 * vel, gainL, gainR);
 
-        const tSec = i / sr;
-        const env = Math.min(1.0, tSec / 0.0025) * Math.exp(-tSec / (ringDur * 0.42));
-        const wave = surf.isMetallic
-          ? (Math.sin(phase) * 0.7 + Math.sin(phase * 2.41) * 0.3)
-          : Math.sin(phase);
-
-        const bSample = wave * 0.060 * velScale * env;
-        chL[startIdx + i] += bSample * gainL;
-        chR[startIdx + i] += bSample * gainR;
+      if (Math.random() < 0.45) {
+        const dripDelay = Math.floor(sr * (0.06 + Math.random() * 0.08));
+        if (startIdx + dripDelay < bufferSize - sr * 0.1) {
+          addFilteredNoiseImpact(startIdx + dripDelay, 1200 + Math.random() * 900, 2.5, 0.022, 0.002, 0.15 * vel, gainL, gainR);
+        }
       }
+    }
+  } else if (surfKey === 'puddle') {
+    const numDrops = 240;
+    for (let n = 0; n < numDrops; n++) {
+      const startIdx = Math.floor(Math.random() * (bufferSize - sr * 0.2));
+      const pan = (Math.random() * 2 - 1) * 0.75;
+      const gainL = Math.cos((pan + 1) * Math.PI / 4);
+      const gainR = Math.sin((pan + 1) * Math.PI / 4);
+      const vel = 0.4 + Math.random() * 0.6;
+
+      addFilteredNoiseImpact(startIdx, 950 + Math.random() * 700, 1.9, 0.025, 0.0015, 0.16 * vel, gainL, gainR);
+
+      if (Math.random() < 0.85) {
+        const bubbleStart = startIdx + Math.floor(sr * 0.004);
+        const startFreq = 290 + Math.random() * 340;
+        const endFreq = startFreq * (1.55 + Math.random() * 0.45);
+        const dur = 0.024 + Math.random() * 0.020;
+        const samples = Math.floor(sr * dur * 1.4);
+        let phase = 0;
+
+        for (let i = 0; i < samples && (bubbleStart + i) < bufferSize; i++) {
+          const t = i / sr;
+          const prog = Math.min(1.0, t / dur);
+          const freq = startFreq * Math.pow(endFreq / startFreq, prog * prog);
+          phase += (2 * Math.PI * freq) / sr;
+          const env = Math.sin(Math.min(1.0, t / 0.003) * (Math.PI / 2)) * Math.exp(-t / (dur * 0.38));
+          const s = Math.sin(phase) * 0.075 * vel * env;
+          chL[bubbleStart + i] += s * gainL;
+          chR[bubbleStart + i] += s * gainR;
+        }
+      }
+    }
+  } else if (surfKey === 'glass') {
+    const numTicks = 400;
+    for (let n = 0; n < numTicks; n++) {
+      const startIdx = Math.floor(Math.random() * (bufferSize - sr * 0.1));
+      const pan = (Math.random() * 2 - 1) * 0.65;
+      const gainL = Math.cos((pan + 1) * Math.PI / 4);
+      const gainR = Math.sin((pan + 1) * Math.PI / 4);
+      const vel = Math.pow(Math.random(), 1.4) * 0.85 + 0.15;
+
+      addFilteredNoiseImpact(startIdx, 3400 + Math.random() * 2800, 4.2, 0.009, 0.0006, 0.30 * vel, gainL, gainR);
+      addFilteredNoiseImpact(startIdx, 920 + Math.random() * 420, 3.5, 0.014, 0.001, 0.16 * vel, gainL, gainR);
+    }
+  } else if (surfKey === 'tin') {
+    const numHits = 330;
+    for (let n = 0; n < numHits; n++) {
+      const startIdx = Math.floor(Math.random() * (bufferSize - sr * 0.2));
+      const pan = (Math.random() * 2 - 1) * 0.72;
+      const gainL = Math.cos((pan + 1) * Math.PI / 4);
+      const gainR = Math.sin((pan + 1) * Math.PI / 4);
+      const vel = Math.pow(Math.random(), 1.3) * 0.8 + 0.2;
+
+      addFilteredNoiseImpact(startIdx, 2200 + Math.random() * 1600, 3.2, 0.018, 0.0008, 0.25 * vel, gainL, gainR);
+
+      const baseMetalFreq = 580 + Math.random() * 520;
+      const f1 = baseMetalFreq;
+      const f2 = baseMetalFreq * 1.48;
+      const f3 = baseMetalFreq * 2.13;
+      const metalSamples = Math.floor(sr * 0.065);
+
+      for (let i = 0; i < metalSamples && (startIdx + i) < bufferSize; i++) {
+        const t = i / sr;
+        const env1 = Math.min(1.0, t / 0.001) * Math.exp(-t / 0.018);
+        const env2 = Math.min(1.0, t / 0.001) * Math.exp(-t / 0.012);
+        const env3 = Math.min(1.0, t / 0.0008) * Math.exp(-t / 0.008);
+
+        const metalWave = (
+          Math.sin(2 * Math.PI * f1 * t) * 0.55 * env1 +
+          Math.sin(2 * Math.PI * f2 * t) * 0.30 * env2 +
+          Math.sin(2 * Math.PI * f3 * t) * 0.15 * env3
+        ) * 0.085 * vel;
+
+        chL[startIdx + i] += metalWave * gainL;
+        chR[startIdx + i] += metalWave * gainR;
+      }
+    }
+  } else if (surfKey === 'stone') {
+    const numSplats = 350;
+    for (let n = 0; n < numSplats; n++) {
+      const startIdx = Math.floor(Math.random() * (bufferSize - sr * 0.1));
+      const pan = (Math.random() * 2 - 1) * 0.70;
+      const gainL = Math.cos((pan + 1) * Math.PI / 4);
+      const gainR = Math.sin((pan + 1) * Math.PI / 4);
+      const vel = 0.3 + Math.random() * 0.7;
+
+      addFilteredNoiseImpact(startIdx, 720 + Math.random() * 380, 1.6, 0.016, 0.001, 0.24 * vel, gainL, gainR);
+      addFilteredNoiseImpact(startIdx, 2700 + Math.random() * 1500, 2.2, 0.012, 0.0008, 0.20 * vel, gainL, gainR);
+    }
+  } else if (surfKey === 'shingles') {
+    const numHits = 440;
+    for (let n = 0; n < numHits; n++) {
+      const startIdx = Math.floor(Math.random() * (bufferSize - sr * 0.12));
+      const pan = (Math.random() * 2 - 1) * 0.85;
+      const gainL = Math.cos((pan + 1) * Math.PI / 4);
+      const gainR = Math.sin((pan + 1) * Math.PI / 4);
+      const vel = 0.35 + Math.random() * 0.65;
+
+      addFilteredNoiseImpact(startIdx, 1150 + Math.random() * 850, 1.8, 0.022, 0.0018, 0.22 * vel, gainL, gainR);
+      addFilteredNoiseImpact(startIdx, 210 + Math.random() * 170, 2.4, 0.035, 0.003, 0.28 * vel, gainL, gainR);
     }
   }
 
-  applyEqualPowerBoundaryCrossfade(buffer, 0.40);
+  applyEqualPowerBoundaryCrossfade(buffer, 0.5);
   return buffer;
 }
 
@@ -776,8 +932,8 @@ function createEnvironmentalImpulseBuffer(ctx) {
     const earlyBoost = i < ctx.sampleRate * 0.08 ? 1.35 : 0.75;
     const env = Math.pow(1 - t, 2.8) * Math.exp(-t * 3.5) * earlyBoost;
 
-    const wL = (Math.random() * 2 - 1);
-    const wR = (Math.random() * 2 - 1);
+    const wL = Math.random() * 2 - 1;
+    const wR = Math.random() * 2 - 1;
 
     lpL = lpL + 0.24 * (wL - lpL);
     lpR = lpR + 0.24 * (wR - lpR);
@@ -817,7 +973,7 @@ function createAlarmProfileLoopBuffer(ctx, profile) {
 
       const mainWave = Math.sin(2 * Math.PI * freq * t);
       const harmWave = Math.sin(2 * Math.PI * harmFreq * t);
-      const sample = (mainWave * 0.22 * envMain) + (harmWave * 0.05 * envHarm);
+      const sample = (mainWave * 0.24 * envMain) + (harmWave * 0.06 * envHarm);
 
       chL[startIdx + i] += sample * gainL;
       chR[startIdx + i] += sample * gainR;
@@ -829,7 +985,7 @@ function createAlarmProfileLoopBuffer(ctx, profile) {
 }
 
 // =========================================================================
-// --- 8. OFFLINE WEB AUDIO GRAPH RENDERER (EXACT SOUND + LOCK-SCREEN SAFE) ---
+// --- 9. OFFLINE WEB AUDIO RENDERER -> GAPLESS PING-PONG CROSSFADER ---
 // =========================================================================
 
 function ensureBaseBuffersInitialized(offlineCtx) {
@@ -837,15 +993,15 @@ function ensureBaseBuffersInitialized(offlineCtx) {
     cachedWashBuffer = createSteadyRainWashBuffer(offlineCtx);
     cachedPatterBuffer = createAcousticPatterBuffer(offlineCtx);
     cachedImpulseBuffer = createEnvironmentalImpulseBuffer(offlineCtx);
-    ['foliage', 'puddle', 'glass', 'tin', 'stone'].forEach(surfKey => {
-      cachedSurfaceBuffers[surfKey] = createSurfaceDropletLoopBuffer(offlineCtx, SURFACES[surfKey]);
+    ['foliage', 'puddle', 'glass', 'tin', 'stone', 'shingles'].forEach(surfKey => {
+      cachedSurfaceBuffers[surfKey] = createPhysicalSurfaceLoopBuffer(offlineCtx, surfKey);
     });
   }
 }
 
 let renderDebounceTimer = null;
 
-function renderExactWebAudioGraphToPlayer() {
+function updateParameters() {
   const isNone = activeSurfaces.has('none') || activeSurfaces.size === 0;
   document.getElementById('val-master').textContent = `${masterSlider.value}%`;
   document.getElementById('val-bed').textContent = `${bedSlider.value}%`;
@@ -854,9 +1010,8 @@ function renderExactWebAudioGraphToPlayer() {
   document.getElementById('val-distance').textContent = `${distanceSlider.value}%`;
   document.getElementById('val-depth').textContent = `${depthSlider.value}%`;
 
-  // Master volume updates immediately on the hardware element
-  if (rainPlayer && !isAlarmRinging && !isMaxVolPreview) {
-    rainPlayer.volume = Math.max(0.01, Math.min(1.0, masterSlider.value / 100));
+  if (activePlayer && !isCrossfading) {
+    activePlayer.volume = getTargetRainVolume();
   }
 
   clearTimeout(renderDebounceTimer);
@@ -875,7 +1030,7 @@ function renderExactWebAudioGraphToPlayer() {
       const avgPatterBoost = isNone ? 0 : Array.from(activeSurfaces).reduce((sum, k) => sum + (SURFACES[k]?.patterBoost || 1.0), 0) / activeSurfaces.size;
       const activeCountScale = activeSurfaces.size > 1 ? (1 / Math.sqrt(activeSurfaces.size)) : 1.0;
 
-      // --- SPATIAL ENVIRONMENTAL DISTANCE BUS (Exact filters + Convolver) ---
+      // Spatial Environmental Distance Bus (Convolver + Biquad Air Absorption)
       const envLowpassFilter = offlineCtx.createBiquadFilter();
       envLowpassFilter.type = 'lowpass';
       envLowpassFilter.frequency.value = Math.max(900, 4200 - (distNorm * 3200));
@@ -897,13 +1052,13 @@ function renderExactWebAudioGraphToPlayer() {
       envDryGain.connect(offlineCtx.destination);
       envWetGain.connect(offlineCtx.destination);
 
-      // --- LAYER 1: CLEAN DISTANT RAIN WASH ---
+      // Layer 1: Continuous Rain Wash
       const bedSource = offlineCtx.createBufferSource();
       bedSource.buffer = cachedWashBuffer;
 
       const bedHighpass = offlineCtx.createBiquadFilter();
       bedHighpass.type = 'highpass';
-      bedHighpass.frequency.value = 220;
+      bedHighpass.frequency.value = loc.bedHighpassFreq;
       bedHighpass.Q.value = 0.5;
 
       const bedFilter = offlineCtx.createBiquadFilter();
@@ -920,7 +1075,7 @@ function renderExactWebAudioGraphToPlayer() {
       bedGain.connect(offlineCtx.destination);
       bedSource.start(0);
 
-      // --- LAYER 2: SURFACE PATTER BED ---
+      // Layer 2: Surface Patter Bed
       if (!isNone) {
         const patterSource = offlineCtx.createBufferSource();
         patterSource.buffer = cachedPatterBuffer;
@@ -931,7 +1086,7 @@ function renderExactWebAudioGraphToPlayer() {
         patterFilter.Q.value = 0.85;
 
         const patterGain = offlineCtx.createGain();
-        patterGain.gain.value = foliageNorm * 0.95 * avgPatterBoost * distanceAtten;
+        patterGain.gain.value = foliageNorm * 0.90 * avgPatterBoost * distanceAtten;
 
         patterSource.connect(patterFilter);
         patterFilter.connect(patterGain);
@@ -939,7 +1094,7 @@ function renderExactWebAudioGraphToPlayer() {
         patterSource.start(0);
       }
 
-      // --- LAYER 3: LOW-MID ATMOSPHERIC DEPTH ---
+      // Layer 3: Low-Mid Atmospheric Depth
       const depthSource = offlineCtx.createBufferSource();
       depthSource.buffer = cachedWashBuffer;
       depthSource.loop = true;
@@ -958,16 +1113,16 @@ function renderExactWebAudioGraphToPlayer() {
       depthGain.connect(offlineCtx.destination);
       depthSource.start(0);
 
-      // --- LAYER 4: SEAMLESS BOUNDARY-CROSSFADED SURFACE LOOPS ---
+      // Layer 4: Physical Surface Impact Channels
       if (!isNone) {
-        Array.from(activeSurfaces).forEach((surfKey) => {
+        Array.from(activeSurfaces).forEach(surfKey => {
           if (!cachedSurfaceBuffers[surfKey]) return;
           const surfSource = offlineCtx.createBufferSource();
           surfSource.buffer = cachedSurfaceBuffers[surfKey];
           surfSource.loop = true;
 
           const surfGain = offlineCtx.createGain();
-          surfGain.gain.value = foliageNorm * 1.15 * distanceAtten * activeCountScale;
+          surfGain.gain.value = foliageNorm * 1.25 * distanceAtten * activeCountScale;
 
           surfSource.connect(surfGain);
           surfGain.connect(envLowpassFilter);
@@ -976,37 +1131,32 @@ function renderExactWebAudioGraphToPlayer() {
       }
 
       const renderedBuffer = await offlineCtx.startRendering();
-      applyEqualPowerBoundaryCrossfade(renderedBuffer, 0.35);
+      applyEqualPowerBoundaryCrossfade(renderedBuffer, 0.5);
 
       const wavBlob = audioBufferToWavBlob(renderedBuffer);
       const newUrl = URL.createObjectURL(wavBlob);
+      const oldUrl = currentRainBlobUrl;
+      currentRainBlobUrl = newUrl;
 
-      if (rainPlayer) {
-        const prevTime = rainPlayer.currentTime || 0;
-        rainPlayer.src = newUrl;
-        rainPlayer.loop = true;
-        rainPlayer.volume = Math.max(0.01, Math.min(1.0, masterSlider.value / 100));
-
-        if (isPlaying) {
-          rainPlayer.currentTime = prevTime % LOOP_DURATION;
-          rainPlayer.play().catch(() => {});
-        }
+      if (isPlaying) {
+        // Crossfade smoothly into the newly rendered sound with zero pause
+        triggerSeamlessCrossfade(newUrl, 900);
+      } else {
+        playerA.src = newUrl;
+        playerB.src = newUrl;
       }
 
-      if (currentRainBlobUrl) URL.revokeObjectURL(currentRainBlobUrl);
-      currentRainBlobUrl = newUrl;
+      if (oldUrl) {
+        setTimeout(() => URL.revokeObjectURL(oldUrl), 3000);
+      }
     } catch (err) {
-      console.error('Offline Web Audio render error:', err);
+      console.error('Audio render error:', err);
     }
-  }, 60);
-}
-
-function updateParameters() {
-  renderExactWebAudioGraphToPlayer();
+  }, 90);
 }
 
 // =========================================================================
-// --- 9. HARDWARE-SAFE ALARM SWELL & DUCKING ---
+// --- 10. HARDWARE-SAFE ALARM SWELL & DUCKING ---
 // =========================================================================
 
 function getAlarmSwellProgress() {
@@ -1041,9 +1191,8 @@ function startHardwareAlarmLoop(soundKey, swellSeconds) {
       const prog = Math.min(1.0, (Date.now() - startMs) / (swellSeconds * 1000));
       alarmPlayer.volume = Math.max(0.02, Math.min(1.0, prog));
 
-      if (rainPlayer) {
-        const duckFactor = Math.max(0.12, 1.0 - prog * 0.88);
-        rainPlayer.volume = Math.max(0.01, (masterSlider.value / 100) * duckFactor);
+      if (activePlayer && !isCrossfading) {
+        activePlayer.volume = getTargetRainVolume();
       }
 
       if (prog >= 1.0) clearInterval(alarmSwellTimer);
@@ -1051,8 +1200,8 @@ function startHardwareAlarmLoop(soundKey, swellSeconds) {
   } else {
     alarmPlayer.volume = 1.0;
     alarmPlayer.play().catch(() => {});
-    if (rainPlayer) {
-      rainPlayer.volume = Math.max(0.01, (masterSlider.value / 100) * 0.12);
+    if (activePlayer && !isCrossfading) {
+      activePlayer.volume = getTargetRainVolume();
     }
   }
 }
@@ -1063,8 +1212,8 @@ function stopHardwareAlarmLoop() {
     alarmPlayer.pause();
     alarmPlayer.currentTime = 0;
   }
-  if (rainPlayer && isPlaying) {
-    rainPlayer.volume = Math.max(0.01, Math.min(1.0, masterSlider.value / 100));
+  if (activePlayer && isPlaying) {
+    activePlayer.volume = getTargetRainVolume();
   }
 }
 
@@ -1166,7 +1315,7 @@ testAlarmBtn.addEventListener('click', () => {
   startGentleAlarm(alarms[0]?.id || null, alarmSoundSelect.value);
 });
 
-// --- 10. WEATHER SCENARIO MODIFIERS ---
+// --- 11. WEATHER SCENARIO MODIFIERS ---
 const WEATHER_MODIFIERS = [
   { name: 'Passing Drizzle', bedScale: 0.65, toneScale: 0.85, dropScale: 0.70, depthScale: 0.75, duration: 18000 },
   { name: 'Steady Shower', bedScale: 1.00, toneScale: 1.00, dropScale: 1.00, depthScale: 1.00, duration: 24000 },
@@ -1200,12 +1349,14 @@ function runWeatherCycle() {
   weatherCycleTimer = setTimeout(runWeatherCycle, mod.duration + jitter);
 }
 
-// --- 11. UI EVENT LISTENERS ---
+// --- 12. UI EVENT LISTENERS ---
 powerBtn.addEventListener('click', () => {
   triggerHaptic([50]);
   if (isPlaying) {
     isPlaying = false;
-    if (rainPlayer) rainPlayer.pause();
+    playerA.pause();
+    playerB.pause();
+    if (gaplessTimer) clearInterval(gaplessTimer);
     powerBtn.textContent = '▶ Start';
     powerBtn.classList.remove('active');
     releaseWakeLock();
@@ -1215,9 +1366,22 @@ powerBtn.addEventListener('click', () => {
     powerBtn.textContent = '⏹ Pause';
     powerBtn.classList.add('active');
     requestWakeLock();
-    if (rainPlayer) {
-      rainPlayer.play().catch(() => {});
+
+    // Unlock both players inside the user gesture so mobile OS allows background crossfading
+    if (currentRainBlobUrl) {
+      activePlayer.src = currentRainBlobUrl;
+      inactivePlayer.src = currentRainBlobUrl;
     }
+    activePlayer.volume = getTargetRainVolume();
+    inactivePlayer.volume = 0.001;
+
+    activePlayer.play().catch(() => {});
+    inactivePlayer.play().then(() => {
+      inactivePlayer.pause();
+      inactivePlayer.currentTime = 0;
+    }).catch(() => {});
+
+    startGaplessLoopMonitor();
     updateParameters();
     setupMediaSession();
   }
@@ -1296,7 +1460,7 @@ synthPanel.addEventListener('click', (e) => {
 renderLocationSurfaces();
 updateParameters();
 
-// --- 12. CANVAS RAIN VISUALIZER ---
+// --- 13. CANVAS RAIN VISUALIZER ---
 const canvas = document.getElementById('rainCanvas');
 const ctx = canvas.getContext('2d');
 let drops = [];
@@ -1351,7 +1515,7 @@ function animateNightRain() {
 }
 animateNightRain();
 
-// --- 13. PWA SERVICE WORKER & ONE-TAP APP INSTALLER ---
+// --- 14. PWA SERVICE WORKER & ONE-TAP APP INSTALLER ---
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('./sw.js').catch(() => {});
