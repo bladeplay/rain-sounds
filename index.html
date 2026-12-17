@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="theme-color" content="#070a12">
+  <title>Gentle Night Rain - Multi-Alarm & Wake HUD</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <canvas id="rainCanvas"></canvas>
+
+  <!-- SILENT AUDIO ANCHOR (Prevents iOS/Android from killing audio when screen locks) -->
+  <audio id="silentAudioAnchor" loop playsinline preload="auto" style="display:none;"></audio>
+
+  <!-- ASYMMETRICAL FULL-SCREEN ALARM OVERLAY (80% SNOOZE / 20% STOP) -->
+  <div id="fullscreenAlarmOverlay" class="fullscreen-alarm-overlay">
+    <div class="overlay-hud-pill">
+      <div id="overlayClockTime" class="overlay-hud-time">07:00</div>
+      <div id="overlaySwellText" class="overlay-hud-swell">✨ Chime: 1% | Rain: 99%</div>
+      <div class="overlay-swell-bar">
+        <div id="overlaySwellFill" class="overlay-swell-fill"></div>
+      </div>
+    </div>
+
+    <!-- Giant 80% Snooze Zone -->
+    <button id="giantSnoozeBtn" class="giant-zone-snooze">
+      <span class="giant-icon">💤</span>
+      <span class="giant-title">Snooze</span>
+      <span class="giant-sub">Tap anywhere here (+5 Minutes)</span>
+    </button>
+
+    <!-- Compact 20% Stop Bar -->
+    <div class="deliberate-stop-bar">
+      <button id="giantStopBtn" class="stop-alarm-btn-compact">
+        <span>⏹ I Am Awake (Dismiss)</span>
+        <span class="stop-sub-hint">Targeted tap required to turn off completely</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- MAIN SYNTH PANEL -->
+  <div id="synthPanel" class="synth-panel">
+    <div class="header">
+      <div class="title-group">
+        <h1>🌙 Gentle Night Rain</h1>
+        <p>Spatial Acoustic Rain, Multi-Alarm & Wake Engine</p>
+      </div>
+      <button id="powerBtn" class="power-btn">▶ Start</button>
+    </div>
+
+    <!-- Clock -->
+    <div class="clock-card">
+      <div class="clock-time-group">
+        <span id="clockTime" class="clock-time">--:--</span>
+        <span id="clockSeconds" class="clock-seconds">--</span>
+      </div>
+      <div class="clock-meta">
+        <span id="clockDate" class="clock-date">Detecting date...</span>
+        <span id="clockZone" class="clock-zone">📍 Locating timezone...</span>
+      </div>
+    </div>
+
+    <!-- Multi-Alarm Manager -->
+    <div class="alarm-card">
+      <div class="alarm-add-row">
+        <div class="alarm-input-group">
+          <span class="alarm-label">🔔 New Alarm</span>
+          <input type="time" id="alarmTimeInput" value="07:00">
+          <button id="addAlarmBtn" class="add-alarm-btn">+ Add</button>
+        </div>
+        <div class="alarm-sound-row">
+          <select id="alarmSoundSelect">
+            <option value="bowls">🥣 Tibetan Bowls</option>
+            <option value="chimes" selected>✨ Golden Chimes</option>
+            <option value="harp">🌿 Dawn Harp</option>
+            <option value="gong">⛩️ Zen Gong</option>
+          </select>
+          <div class="test-btn-group">
+            <button id="testAlarmBtn" class="mini-btn" title="Test 60s Swell & Overlay">🎵 Swell</button>
+            <button id="testMaxVolBtn" class="mini-btn" title="Preview 100% Max Alarm Volume">🔊 Max Vol</button>
+          </div>
+        </div>
+      </div>
+      <div id="alarmsList" class="alarms-list"></div>
+    </div>
+
+    <!-- Locations -->
+    <span class="section-label">Acoustic Location</span>
+    <div class="locations-grid">
+      <button class="loc-btn selected" data-loc="night">🌙 Night</button>
+      <button class="loc-btn" data-loc="canopy">🌿 Canopy</button>
+      <button class="loc-btn" data-loc="window">🪟 Window</button>
+      <button class="loc-btn" data-loc="roof">🏠 Roof</button>
+    </div>
+
+    <!-- Dynamic Location-Specific Impact Surface Material -->
+    <div class="surface-section">
+      <div class="surface-header-row">
+        <span class="section-label" style="margin-bottom:0;">Impact Surface Material</span>
+        <span id="surfaceContextHint" class="surface-context-hint">Open Air (No Surface Impacts)</span>
+      </div>
+      <div class="surfaces-grid" id="surfacesGrid"></div>
+    </div>
+
+    <!-- Weather Bar -->
+    <div class="nature-bar">
+      <div class="nature-status">
+        <span class="label">Weather Scenario</span>
+        <span class="phase-indicator">
+          <span id="statusDot" class="status-dot"></span>
+          <span id="phaseLabel">Steady Atmosphere</span>
+        </span>
+      </div>
+      <button id="natureToggleBtn" class="nature-toggle-btn">🌱 Cycle: OFF</button>
+    </div>
+
+    <!-- Sliders -->
+    <div class="control-group">
+      <div class="control-header">
+        <span>Master Volume</span>
+        <span id="val-master">90%</span>
+      </div>
+      <input type="range" id="masterVol" min="0" max="100" value="90">
+    </div>
+
+    <div class="control-group">
+      <div class="control-header">
+        <span>Continuous Rain Wash</span>
+        <span id="val-bed">75%</span>
+      </div>
+      <input type="range" id="bedVol" min="0" max="100" value="75">
+    </div>
+
+    <div class="control-group">
+      <div class="control-header">
+        <span>Surface Tone (Warm ↔ Crisp)</span>
+        <span id="val-tone">1150 Hz</span>
+      </div>
+      <input type="range" id="rainTone" min="350" max="3200" value="1150">
+    </div>
+
+    <div class="control-group" id="dropletControlGroup">
+      <div class="control-header">
+        <span>Surface Droplets & Patter</span>
+        <span id="val-foliage">75%</span>
+      </div>
+      <input type="range" id="foliageVol" min="0" max="100" value="75">
+    </div>
+
+    <div class="control-group">
+      <div class="control-header">
+        <span>Environmental Distance (Close ↔ Far)</span>
+        <span id="val-distance">55%</span>
+      </div>
+      <input type="range" id="distanceSlider" min="10" max="95" value="55">
+    </div>
+
+    <div class="control-group">
+      <div class="control-header">
+        <span>Distant Ground & Air Depth</span>
+        <span id="val-depth">40%</span>
+      </div>
+      <input type="range" id="depthVol" min="0" max="100" value="40">
+    </div>
+
+    <div class="bottom-bar">
+      <button id="dimModeBtn" class="action-btn">🕶️ Screen Dim: OFF</button>
+      <button id="wakeLockBtn" class="action-btn">🔋 Screen Sleep: Allowed</button>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
