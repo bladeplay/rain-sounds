@@ -1,6 +1,7 @@
 /* =========================================================================
    1. THEME PALETTE DEFINITIONS
    ========================================================================= */
+
 :root,
 [data-theme="midnight"] {
   --bg-dark: #070a12;
@@ -105,6 +106,7 @@
 /* =========================================================================
    2. GLOBAL RESET & BASE LAYOUT
    ========================================================================= */
+
 * {
   box-sizing: border-box;
   margin: 0;
@@ -157,6 +159,7 @@ html, body {
 /* =========================================================================
    3. ASYMMETRICAL FULL-SCREEN ALARM OVERLAY (80% Snooze / 20% Stop)
    ========================================================================= */
+
 .fullscreen-alarm-overlay {
   position: fixed;
   inset: 0;
@@ -316,6 +319,7 @@ html, body {
 /* =========================================================================
    4. MAIN SYNTH PANEL & CAPRI GEOMETRIC SPECIAL EFFECTS
    ========================================================================= */
+
 .synth-panel {
   position: relative;
   z-index: 2;
@@ -425,6 +429,7 @@ html, body {
 /* =========================================================================
    5. THEME SELECTOR BAR
    ========================================================================= */
+
 .theme-bar {
   display: flex;
   align-items: center;
@@ -487,6 +492,7 @@ html, body {
 /* =========================================================================
    6. CLOCK CARD (WITH CAPRI NEON GREEN EYE-LEVEL BAND)
    ========================================================================= */
+
 .clock-card {
   background: var(--card-bg);
   border: 1px solid var(--border);
@@ -566,6 +572,7 @@ html, body {
 /* =========================================================================
    7. MULTI-ALARM CARD
    ========================================================================= */
+
 .alarm-card {
   background: var(--card-bg);
   border: 1px solid var(--border);
@@ -741,6 +748,7 @@ select {
 /* =========================================================================
    8. LOCATIONS & SURFACE GRIDS
    ========================================================================= */
+
 .section-label {
   font-size: 0.58rem;
   text-transform: uppercase;
@@ -842,6 +850,7 @@ select {
 /* =========================================================================
    9. NATURE BAR & SLIDER CONTROLS
    ========================================================================= */
+
 .nature-bar {
   background: var(--card-bg);
   border: 1px solid var(--border);
@@ -1006,8 +1015,9 @@ input[type="range"]::-webkit-slider-thumb {
 }
 
 /* =========================================================================
-   10. DISCORD-STYLE AMBIENT GIF WALLPAPER MODAL
+   10. DISCORD-STYLE AMBIENT GIF WALLPAPER & LIVE SEARCH MODAL
    ========================================================================= */
+
 .gif-modal {
   position: fixed;
   inset: 0;
@@ -1037,14 +1047,14 @@ input[type="range"]::-webkit-slider-thumb {
   position: relative;
   width: 100%;
   max-width: 520px;
-  max-height: 82vh;
+  max-height: 86vh;
   background: var(--panel-bg);
   border: 1px solid var(--border);
   border-radius: 18px 18px 0 0;
   padding: 14px 14px calc(18px + env(safe-area-inset-bottom, 0px));
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 9px;
   box-shadow: 0 -12px 36px rgba(0, 0, 0, 0.75);
   transform: translateY(20px);
   transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1);
@@ -1089,45 +1099,111 @@ input[type="range"]::-webkit-slider-thumb {
   font-size: 0.80rem;
 }
 
-.gif-url-importer {
+/* Discord-Style Search Box */
+.gif-search-wrapper {
+  position: relative;
   display: flex;
-  gap: 6px;
-}
-
-.gif-url-importer input {
-  flex: 1;
+  align-items: center;
   background: var(--input-bg);
   border: 1px solid var(--border);
   border-radius: var(--btn-radius);
-  padding: 7px 10px;
+  padding: 0 10px;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.gif-search-wrapper:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 12px var(--accent-glow);
+}
+
+.gif-search-wrapper .search-icon {
+  font-size: 0.82rem;
+  opacity: 0.7;
+  margin-right: 7px;
+}
+
+#gifSearchInput {
+  flex: 1;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: var(--text-main);
+  font-size: 0.76rem;
+  padding: 8px 0;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+#gifSearchInput::placeholder {
+  color: var(--text-muted);
   font-size: 0.72rem;
+}
+
+.clear-search-btn {
+  background: rgba(255, 255, 255, 0.08);
+  border: none;
+  color: var(--text-muted);
+  border-radius: 50%;
+  width: 20px;
+  height: 20px;
+  font-size: 0.68rem;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.clear-search-btn:hover {
+  color: var(--text-main);
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.gif-url-importer {
+  display: flex;
+  gap: 5px;
+}
+
+.gif-url-importer input[type="url"] {
+  flex: 1;
+  min-width: 0;
+  background: var(--input-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--btn-radius);
+  padding: 6px 9px;
+  font-size: 0.70rem;
   color: var(--text-main);
   outline: none;
   user-select: text;
   -webkit-user-select: text;
 }
 
-.gif-url-importer input:focus {
+.gif-url-importer input[type="url"]:focus {
   border-color: var(--accent);
 }
 
 .pill-submit-btn,
 .pill-icon-btn,
+.pill-upload-btn,
 .pill-danger-btn {
   background: var(--accent);
   color: #050811;
   border: none;
   border-radius: var(--btn-radius);
-  padding: 0 12px;
-  font-size: 0.70rem;
+  padding: 0 10px;
+  font-size: 0.68rem;
   font-weight: 700;
   cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
-.pill-icon-btn {
+.pill-icon-btn,
+.pill-upload-btn {
   background: rgba(255, 255, 255, 0.08);
   color: var(--text-main);
   border: 1px solid var(--border);
+  padding: 0 9px;
 }
 
 .pill-danger-btn {
@@ -1145,8 +1221,8 @@ input[type="range"]::-webkit-slider-thumb {
   background: var(--card-bg);
   border: 1px solid var(--border);
   border-radius: var(--btn-radius);
-  padding: 6px 10px;
-  font-size: 0.66rem;
+  padding: 5px 10px;
+  font-size: 0.65rem;
   color: var(--text-muted);
 }
 
@@ -1168,7 +1244,7 @@ input[type="range"]::-webkit-slider-thumb {
   color: var(--text-muted);
   border-radius: var(--btn-radius);
   padding: 5px 9px;
-  font-size: 0.66rem;
+  font-size: 0.65rem;
   font-weight: 600;
   cursor: pointer;
 }
@@ -1252,10 +1328,28 @@ input[type="range"]::-webkit-slider-thumb {
   cursor: pointer;
 }
 
-.gif-empty-notice {
+.gif-empty-notice,
+.gif-searching-notice {
   grid-column: 1 / -1;
   text-align: center;
-  padding: 22px 10px;
+  padding: 24px 10px;
   color: var(--text-muted);
-  font-size: 0.70rem;
+  font-size: 0.72rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.gif-spinner {
+  width: 22px;
+  height: 22px;
+  border: 2px solid var(--border);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: gifSpin 0.7s linear infinite;
+}
+
+@keyframes gifSpin {
+  to { transform: rotate(360deg); }
 }
