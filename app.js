@@ -1434,7 +1434,133 @@ function animateNightRain() {
 }
 animateNightRain();
 
-// --- 14. PWA SERVICE WORKER & ONE-TAP APP INSTALLER ---
+// --- 14. MULTI-THEME ENGINE & THEME-AWARE CANVAS RAIN VISUALIZER ---
+const THEME_CONFIGS = {
+  midnight: {
+    metaColor: '#070a12',
+    canvasBg: 'rgba(7, 10, 18, 0.32)',
+    dropColors: ['148, 180, 230'],
+    alarmColor: '251, 191, 36'
+  },
+  capri: {
+    metaColor: '#050308',
+    canvasBg: 'rgba(5, 3, 8, 0.36)',
+    // Capri's signature Hot Pink hair, Neon Green eye-band, and Electric Blue iris
+    dropColors: ['255, 30, 138', '0, 255, 102', '0, 229, 255'],
+    alarmColor: '0, 255, 102'
+  },
+  oled: {
+    metaColor: '#000000',
+    canvasBg: 'rgba(0, 0, 0, 0.42)',
+    dropColors: ['220, 38, 38'],
+    alarmColor: '249, 115, 22'
+  },
+  canopy: {
+    metaColor: '#040d0a',
+    canvasBg: 'rgba(4, 13, 10, 0.32)',
+    dropColors: ['52, 211, 153', '16, 185, 129'],
+    alarmColor: '163, 230, 53'
+  },
+  sand: {
+    metaColor: '#0e0906',
+    canvasBg: 'rgba(14, 9, 6, 0.34)',
+    dropColors: ['245, 158, 11', '251, 191, 36'],
+    alarmColor: '251, 113, 133'
+  }
+};
+
+let currentTheme = localStorage.getItem('gnr_theme') || 'midnight';
+const metaThemeColorEl = document.getElementById('metaThemeColor');
+
+function applyTheme(themeKey) {
+  if (!THEME_CONFIGS[themeKey]) themeKey = 'midnight';
+  currentTheme = themeKey;
+  document.documentElement.setAttribute('data-theme', themeKey);
+  localStorage.setItem('gnr_theme', themeKey);
+
+  if (metaThemeColorEl) {
+    metaThemeColorEl.setAttribute('content', THEME_CONFIGS[themeKey].metaColor);
+  }
+
+  document.querySelectorAll('.theme-pill').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.theme === themeKey);
+  });
+}
+
+document.querySelectorAll('.theme-pill').forEach(btn => {
+  btn.addEventListener('click', () => {
+    triggerHaptic([35]);
+    applyTheme(btn.dataset.theme);
+  });
+});
+
+applyTheme(currentTheme);
+
+const canvas = document.getElementById('rainCanvas');
+const ctx = canvas.getContext('2d');
+let drops = [];
+
+function resizeCanvas() {
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+}
+window.addEventListener('resize', resizeCanvas);
+resizeCanvas();
+
+const dropCount = window.innerWidth < 600 ? 110 : 200;
+for (let i = 0; i < dropCount; i++) {
+  drops.push({
+    x: Math.random() * canvas.width,
+    y: Math.random() * canvas.height,
+    length: 7 + Math.random() * 12,
+    speed: 4 + Math.random() * 5,
+    alpha: 0.08 + Math.random() * 0.16,
+    colorIdx: i
+  });
+}
+
+function animateNightRain() {
+  if (document.visibilityState === 'visible') {
+    const themeCfg = THEME_CONFIGS[currentTheme] || THEME_CONFIGS.midnight;
+    ctx.fillStyle = themeCfg.canvasBg;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    const baseIntensity = isPlaying ? (Number(bedSlider.value) / 100) : 0.2;
+    const duckFactor = (isAlarmRinging || isMaxVolPreview)
+      ? Math.max(0.22, 1.0 - (getAlarmSwellProgress() * 0.78))
+      : 1.0;
+    const intensity = baseIntensity * duckFactor;
+    const activeCount = Math.floor(drops.length * intensity);
+
+    for (let i = 0; i < activeCount; i++) {
+      const d = drops[i];
+      const rgb = (isAlarmRinging || isMaxVolPreview)
+        ? themeCfg.alarmColor
+        : themeCfg.dropColors[d.colorIdx % themeCfg.dropColors.length];
+
+      const alphaVal = (isAlarmRinging || isMaxVolPreview)
+        ? d.alpha * 0.9
+        : d.alpha * (0.55 + intensity * 0.75);
+
+      ctx.strokeStyle = `rgba(${rgb}, ${alphaVal})`;
+      ctx.lineWidth = (currentLocation === 'window' || currentTheme === 'capri') ? 1.35 : 1;
+      ctx.beginPath();
+      ctx.moveTo(d.x, d.y);
+      ctx.lineTo(d.x, d.y + d.length * (0.7 + intensity * 0.5));
+      ctx.stroke();
+
+      d.y += d.speed * (0.7 + intensity * 0.6);
+      if (d.y > canvas.height) {
+        d.y = -20;
+        d.x = Math.random() * canvas.width;
+      }
+    }
+  }
+  requestAnimationFrame(animateNightRain);
+}
+animateNightRain();
+
+// --- 15. PWA SERVICE WORKER & ONE-TAP APP INSTALLER ---
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('./sw.js').catch(() => {});
