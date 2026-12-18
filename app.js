@@ -62,7 +62,7 @@ function generateSeamlessRainWavBlob(params) {
   const bedNorm = Math.min(1.2, Math.max(0, (params.bed ?? 70) / 100));
   const toneHz = Math.min(3200, Math.max(400, params.tone || 1000));
   const foliageNorm = params.isNone ? 0 : Math.min(1.2, Math.max(0, (params.foliage ?? 70) / 100));
-  const distNorm = Math.min(1.0, Math.max(0, (params.distance ?? 50) / 100)); // 0 = close, 1 = far
+  const distNorm = Math.min(1.0, Math.max(0, (params.distance ?? 50) / 100));
   const depthNorm = Math.min(1.25, Math.max(0, (params.depth ?? 50) / 100));
 
   // Distance shapes warmth & air absorption naturally (farther = warmer, deeper, softer transients)
@@ -79,18 +79,15 @@ function generateSeamlessRainWavBlob(params) {
   let lp1L = 0, lp2L = 0, hpL = 0, subLpL = 0, midBodyL = 0;
   let lp1R = 0, lp2R = 0, hpR = 0, subLpR = 0, midBodyR = 0;
 
-  // Distance gently rolls off harsh upper frequencies for a pleasant, cozy tone
   const effectiveToneHz = toneHz * (0.68 + 0.32 * proximity);
   const toneAlpha = Math.min(0.78, Math.max(0.05, (2 * Math.PI * effectiveToneHz) / (sr + 2 * Math.PI * effectiveToneHz)));
 
   const hpFreq = params.bedHighpassFreq || 175;
   const hpAlpha = Math.min(0.40, Math.max(0.015, (2 * Math.PI * hpFreq) / (sr + 2 * Math.PI * hpFreq)));
 
-  // Deep distant horizon & ground warmth filter (110 Hz - 240 Hz)
   const dFreq = params.depthFreq || 165;
   const depthAlpha = Math.min(0.35, Math.max(0.01, (2 * Math.PI * dFreq) / (sr + 2 * Math.PI * dFreq)));
 
-  // Warm mid-body acoustic chamber filter (~480 Hz) for lush fullness
   const bodyAlpha = (2 * Math.PI * 480) / (sr + 2 * Math.PI * 480);
 
   const locWashScale = locKey === 'window' ? 0.85 : (locKey === 'roof' ? 0.92 : 1.0);
@@ -98,7 +95,6 @@ function generateSeamlessRainWavBlob(params) {
   const bodyGain = (bedNorm * 0.065 + depthNorm * 0.085) * (0.7 + 0.3 * distNorm);
   const subDepthGain = depthNorm * 0.23 * (locKey === 'roof' ? 1.22 : (locKey === 'night' ? 1.15 : 1.0));
 
-  // Slow, soothing organic breathing movement across stereo field
   const breathOmega1 = (2 * Math.PI * 1.0) / numSamples;
   const breathOmega2 = (2 * Math.PI * 2.0) / numSamples;
 
@@ -106,11 +102,9 @@ function generateSeamlessRainWavBlob(params) {
     const wL = Math.random() * 2 - 1;
     const wR = Math.random() * 2 - 1;
 
-    // Gentle organic air movement (never abrupt)
     const modL = 1.0 + 0.08 * Math.sin(i * breathOmega1) + 0.04 * Math.cos(i * breathOmega2);
     const modR = 1.0 + 0.08 * Math.cos(i * breathOmega1) + 0.04 * Math.sin(i * breathOmega2);
 
-    // Full 7-stage Kellet pink noise for ultra-smooth, non-metallic rain wash (Left)
     b0L = 0.99886 * b0L + wL * 0.0555179;
     b1L = 0.99332 * b1L + wL * 0.0750759;
     b2L = 0.96900 * b2L + wL * 0.1538520;
@@ -120,7 +114,6 @@ function generateSeamlessRainWavBlob(params) {
     const pinkL = (b0L + b1L + b2L + b3L + b4L + b5L + b6L + wL * 0.5362) * 0.38;
     b6L = wL * 0.115926;
 
-    // Cascaded 2-pole lowpass removes all harsh static fizz
     hpL += hpAlpha * (pinkL - hpL);
     lp1L += toneAlpha * ((pinkL - hpL) - lp1L);
     lp2L += toneAlpha * (lp1L - lp2L);
@@ -129,7 +122,6 @@ function generateSeamlessRainWavBlob(params) {
 
     const sampleL = ((lp2L * washGain) + (midBodyL * bodyGain)) * modL + (subLpL * subDepthGain);
 
-    // Full 7-stage Kellet pink noise (Right)
     b0R = 0.99886 * b0R + wR * 0.0555179;
     b1R = 0.99332 * b1R + wR * 0.0750759;
     b2R = 0.96900 * b2R + wR * 0.1538520;
@@ -160,7 +152,6 @@ function generateSeamlessRainWavBlob(params) {
     }
   }
 
-  // Fast, CPU-light resonant strike with soft raised-cosine attack (pleasant, never clicky)
   function addSoftModalDrop(startIdx, startFreq, endFreq, decaySec, amp, gainL, gainR) {
     const samples = Math.floor(sr * decaySec * 2.2);
     const f0 = Math.min(sr * 0.42, startFreq * airDamp);
@@ -185,18 +176,15 @@ function generateSeamlessRainWavBlob(params) {
     }
   }
 
-  // Multi-layered Surface Droplets (Foreground + Midground + Distant Background layers for 3D depth)
   if (!params.isNone && foliageNorm > 0.01) {
     const timeScale = BLOCK_SECONDS / 20.0;
     const patterBase = params.patterFreq || 950;
 
-    // 1. Soft Mid-Distance Patter Bed (Velvet raindrop texture)
     const numPatterGrains = Math.floor(3200 * foliageNorm * timeScale);
     for (let n = 0; n < numPatterGrains; n++) {
       const startIdx = Math.floor(Math.random() * numSamples);
       const len = Math.floor(sr * (0.0045 + Math.random() * 0.0065));
       const pan = Math.random();
-      // Randomize depth per drop (some far & soft, some closer)
       const dropDepth = Math.pow(Math.random(), 1.6);
       const amp = (0.014 + 0.028 * dropDepth) * foliageNorm * distAtten;
       const startFreq = (patterBase * 0.65 + Math.random() * 950) * airDamp * (0.7 + 0.3 * dropDepth);
@@ -218,7 +206,6 @@ function generateSeamlessRainWavBlob(params) {
       }
     }
 
-    // 2. Distinct Physical Surface Impacts with Foreground/Background Depth
     const activeList = Array.from(params.surfaces || []);
     const countScale = activeList.length > 1 ? (1 / Math.sqrt(activeList.length)) : 1.0;
     const baseSurfaceGain = foliageNorm * distAtten * countScale;
@@ -234,11 +221,9 @@ function generateSeamlessRainWavBlob(params) {
           const layerScale = 0.25 + 0.75 * Math.pow(Math.random(), 1.4);
           const vel = layerScale * baseSurfaceGain;
 
-          // Warm damped leaf flex + soft woody stem resonance
           const baseLeaf = 480 + Math.random() * 380;
           addSoftModalDrop(startIdx, baseLeaf, baseLeaf * 0.44, 0.028, 0.13 * vel, gainL, gainR);
 
-          // Gentle secondary canopy drip
           if (Math.random() < 0.65) {
             const delaySec = 0.065 + Math.random() * 0.070;
             const dropStart = (startIdx + Math.floor(sr * delaySec)) % numSamples;
@@ -255,11 +240,9 @@ function generateSeamlessRainWavBlob(params) {
           const gainR = Math.sin((pan + 1) * Math.PI / 4);
           const vel = (0.3 + 0.7 * Math.pow(Math.random(), 1.3)) * baseSurfaceGain;
 
-          // Warm water entry thud
           const entryFreq = 340 + Math.random() * 220;
           addSoftModalDrop(startIdx, entryFreq, entryFreq * 0.52, 0.016, 0.10 * vel, gainL, gainR);
 
-          // Mellower, rounder water bubble cavity
           const bubbleStart = (startIdx + Math.floor(sr * 0.004)) % numSamples;
           const startFreq = 280 + Math.random() * 150;
           const endFreq = startFreq * (1.45 + Math.random() * 0.38);
@@ -274,11 +257,9 @@ function generateSeamlessRainWavBlob(params) {
           const gainR = Math.sin((pan + 1) * Math.PI / 4);
           const vel = (0.25 + 0.75 * Math.pow(Math.random(), 1.5)) * baseSurfaceGain;
 
-          // Damped, cozy window pane tap (warmed down to 1350-2200Hz so it's never sharp)
           const glassFreq = 1350 + Math.random() * 850;
           addSoftModalDrop(startIdx, glassFreq, glassFreq * 0.60, 0.013, 0.115 * vel, gainL, gainR);
 
-          // Deep wooden window frame & sill warmth
           const frameFreq = 380 + Math.random() * 240;
           addSoftModalDrop(startIdx, frameFreq, frameFreq * 0.55, 0.024, 0.125 * vel, gainL, gainR);
         }
@@ -291,7 +272,6 @@ function generateSeamlessRainWavBlob(params) {
           const gainR = Math.sin((pan + 1) * Math.PI / 4);
           const vel = (0.25 + 0.75 * Math.pow(Math.random(), 1.4)) * baseSurfaceGain;
 
-          // Warm overhanging porch tin (damped harmonic body)
           const baseMetalFreq = (420 + Math.random() * 340) * airDamp;
           addSoftModalDrop(startIdx, baseMetalFreq, baseMetalFreq * 0.88, 0.038, 0.11 * vel, gainL, gainR);
           addSoftModalDrop(startIdx, baseMetalFreq * 1.47, baseMetalFreq * 1.35, 0.022, 0.065 * vel, gainL, gainR);
@@ -322,7 +302,6 @@ function generateSeamlessRainWavBlob(params) {
 
           const shingleFreq = 640 + Math.random() * 420;
           addSoftModalDrop(startIdx, shingleFreq, shingleFreq * 0.48, 0.022, 0.12 * vel, gainL, gainR);
-          // Deep, cozy wooden attic rafter resonance
           const rafterFreq = 145 + Math.random() * 110;
           addSoftModalDrop(startIdx, rafterFreq, rafterFreq * 0.62, 0.045, 0.185 * vel, gainL, gainR);
         }
@@ -330,13 +309,12 @@ function generateSeamlessRainWavBlob(params) {
     });
   }
 
-  // 3. 3D Spatial Acoustic Early Reflections (Circular Cross-Stereo Room/Environment Depth)
-  // Adds lush binaural width and physical room/canopy depth based on Depth & Distance sliders
-  constverbMix = 0.16 + (depthNorm * 0.18) + (distNorm * 0.10);
-  const delay1 = Math.floor(sr * (locKey === 'window' || locKey === 'roof' ? 0.017 : 0.029)); // 17ms indoor / 29ms outdoor
-  const delay2 = Math.floor(sr * (locKey === 'window' || locKey === 'roof' ? 0.039 : 0.063)); // 39ms indoor / 63ms outdoor
+  // 3. 3D Spatial Acoustic Early Reflections (Fixed syntax: const verbMix)
+  const verbMix = 0.16 + (depthNorm * 0.18) + (distNorm * 0.10);
+  const delay1 = Math.floor(sr * (locKey === 'window' || locKey === 'roof' ? 0.017 : 0.029));
+  const delay2 = Math.floor(sr * (locKey === 'window' || locKey === 'roof' ? 0.039 : 0.063));
   let revLpL = 0, revLpR = 0;
-  const revAlpha = 0.28; // Warm low-pass on reflections so echoes are velvety
+  const revAlpha = 0.28;
 
   for (let i = 0; i < numSamples; i++) {
     const idx1 = (i - delay1 + numSamples) % numSamples;
@@ -380,7 +358,6 @@ function generateSeamlessRainWavBlob(params) {
   let offset = 0;
   const warmGain = 1.65;
   for (let i = 0; i < numSamples; i++) {
-    // Gentle, unclipped warm saturation
     const sL = Math.tanh(chL[i] * warmGain) * 0.94;
     const sR = Math.tanh(chR[i] * warmGain) * 0.94;
     pcmView.setInt16(offset, sL < 0 ? sL * 0x8000 : sL * 0x7FFF, true);
@@ -1343,22 +1320,26 @@ if (powerBtn) {
       setupMediaSession();
     } else {
       isPlaying = true;
+      powerBtn.textContent = '⏹ Pause';
+      powerBtn.classList.add('active');
+
       primeAlarmPlayerForLockScreen();
       if (!currentRainBlobUrl || !rainPlayer.src) {
         rebuildRainTrackNow(true);
+      } else {
+        rainPlayer.volume = getTargetRainVolume();
+        const p = rainPlayer.play();
+        if (p !== undefined) {
+          p.then(() => {
+            requestWakeLock();
+            setupMediaSession();
+          }).catch(() => {
+            rebuildRainTrackNow(true);
+          });
+        }
       }
-      rainPlayer.volume = getTargetRainVolume();
-      const p = rainPlayer.play();
-      if (p !== undefined) {
-        p.then(() => {
-          powerBtn.textContent = '⏹ Pause';
-          powerBtn.classList.add('active');
-          requestWakeLock();
-          setupMediaSession();
-        }).catch(() => {
-          rebuildRainTrackNow(true);
-        });
-      }
+      requestWakeLock();
+      setupMediaSession();
     }
   });
 }
@@ -2379,7 +2360,7 @@ if (clearBgBtn) {
   });
 }
 
-// --- 16. SECURE INITIALIZATION (DEFERRED AUDIO BUILD SO UI NEVER BLOCKS) ---
+// --- 16. SECURE INITIALIZATION ---
 renderAlarms();
 updateClockAndCheckAlarms();
 renderLocationSurfaces();
@@ -2395,7 +2376,6 @@ if (currentActiveBgUrl && /^https?:\/\/(klipy\.com|tenor\.com)/i.test(currentAct
 
 startBackgroundWorkerClock();
 
-// Build initial audio buffer asynchronously after first paint so UI is immediately interactive
 setTimeout(() => {
   rebuildRainTrackNow(false);
-}, 60);
+}, 50);
