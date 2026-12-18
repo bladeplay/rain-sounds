@@ -19,6 +19,8 @@ if (!rainPlayer) {
 }
 rainPlayer.loop = true;
 rainPlayer.playsInline = true;
+rainPlayer. setAttribute('playsinline', '');
+rainPlayer.setAttribute('webkit-playsinline', '');
 rainPlayer.preload = 'auto';
 rainPlayer.style.display = 'none';
 
@@ -30,11 +32,20 @@ if (!alarmPlayer) {
 }
 alarmPlayer.loop = true;
 alarmPlayer.playsInline = true;
+alarmPlayer.setAttribute('playsinline', '');
+alarmPlayer.setAttribute('webkit-playsinline', '');
 alarmPlayer.preload = 'auto';
 alarmPlayer.style.display = 'none';
 
+// Keep strong references in memory so Mobile OS Garbage Collector NEVER purges active Blobs
+let currentRainBlob = null;
 let currentRainBlobUrl = null;
+let previousRainBlobUrl = null;
+
+let currentAlarmBlob = null;
 let currentAlarmBlobUrl = null;
+let isAudioUnlocked = false;
+let pendingHiddenRebuild = false;
 
 const SAMPLE_RATE = 16000;
 const BLOCK_SECONDS = 30.0;
@@ -52,8 +63,10 @@ function generateSeamlessRainWavBlob(params) {
   const foliageNorm = params.isNone ? 0 : (params.foliage / 100);
   const distNorm = params.distance / 100;
   const depthNorm = params.depth / 100;
+
   const distAtten = 1.0 - (distNorm * 0.40);
-  const masterBoost = 0.65 + (params.master / 100) * 1.15;
+  // Master level is baked at a healthy nominal ceiling; live volume slider controls hardware gain
+  const masterBoost = 1.35;
 
   const fadeSamples = Math.floor(sr * 1.5);
   const totalGen = numSamples + fadeSamples;
@@ -108,6 +121,7 @@ function generateSeamlessRainWavBlob(params) {
   }
 
   const airDamp = 1.0 - (distNorm * 0.38);
+
   function addCircularModalStrike(startIdx, startFreq, endFreq, decaySec, amp, gainL, gainR) {
     const samples = Math.floor(sr * decaySec * 2.4);
     const f0 = startFreq * airDamp;
@@ -165,11 +179,24 @@ function generateSeamlessRainWavBlob(params) {
           const gainR = Math.sin((pan + 1) * Math.PI / 4);
           const vel = (0.35 + Math.random() * 0.65) * baseSurfaceGain;
 
+          // Broadleaf flex thud (620 Hz -> 260 Hz)
           const baseLeaf = 580 + Math.random() * 440;
           addCircularModalStrike(startIdx, baseLeaf, baseLeaf * 0.42, 0.026, 0.145 * vel, gainL, gainR);
 
+          // Papery rustle burst (1800-4500 Hz)
+          const rustleSamples = Math.floor(sr * 0.012);
+          for (let r = 0; r < rustleSamples; r++) {
+            const rIdx = (startIdx + r) % numSamples;
+            const rEnv = Math.sin((r / rustleSamples) * Math.PI) * Math.exp(-(r / rustleSamples) * 2.5);
+            const rNoise = (Math.random() * 2 - 1) * 0.045 * vel * rEnv * airDamp;
+            chL[rIdx] += rNoise * gainL;
+            chR[rIdx] += rNoise * gainR;
+          }
+
+          // Delayed tip drip (70-130ms later)
           if (Math.random() < 0.68) {
-            const dropStart = (startIdx + Math.floor(sr * 0.003)) % numSamples;
+            const delaySec = 0.070 + Math.random() * 0.060;
+            const dropStart = (startIdx + Math.floor(sr * delaySec)) % numSamples;
             const fStart = 490 + Math.random() * 360;
             addCircularModalStrike(dropStart, fStart, fStart * 1.35, 0.032, 0.105 * vel, gainL, gainR);
           }
@@ -182,12 +209,11 @@ function generateSeamlessRainWavBlob(params) {
           const gainL = Math.cos((pan + 1) * Math.PI / 4);
           const gainR = Math.sin((pan + 1) * Math.PI / 4);
           const vel = (0.4 + Math.random() * 0.6) * baseSurfaceGain;
-
           const entryFreq = 400 + Math.random() * 260;
           addCircularModalStrike(startIdx, entryFreq, entryFreq * 0.5, 0.015, 0.105 * vel, gainL, gainR);
 
           const bubbleStart = (startIdx + Math.floor(sr * 0.0035)) % numSamples;
-          const startFreq = 300 + Math.random() * 350;
+          const startFreq = 300 + Math.random() * 120;
           const endFreq = startFreq * (1.48 + Math.random() * 0.42);
           addCircularModalStrike(bubbleStart, startFreq, endFreq, 0.038, 0.155 * vel, gainL, gainR);
         }
@@ -199,10 +225,8 @@ function generateSeamlessRainWavBlob(params) {
           const gainL = Math.cos((pan + 1) * Math.PI / 4);
           const gainR = Math.sin((pan + 1) * Math.PI / 4);
           const vel = (Math.pow(Math.random(), 1.4) * 0.85 + 0.15) * baseSurfaceGain;
-
           const glassFreq = 1750 + Math.random() * 1150;
           addCircularModalStrike(startIdx, glassFreq, glassFreq * 0.62, 0.012, 0.135 * vel, gainL, gainR);
-
           const frameFreq = 560 + Math.random() * 300;
           addCircularModalStrike(startIdx, frameFreq, frameFreq * 0.55, 0.018, 0.110 * vel, gainL, gainR);
         }
@@ -214,11 +238,11 @@ function generateSeamlessRainWavBlob(params) {
           const gainL = Math.cos((pan + 1) * Math.PI / 4);
           const gainR = Math.sin((pan + 1) * Math.PI / 4);
           const vel = (Math.pow(Math.random(), 1.3) * 0.8 + 0.2) * baseSurfaceGain;
-
           const baseMetalFreq = (500 + Math.random() * 420) * airDamp;
           const f1 = baseMetalFreq;
           const f2 = baseMetalFreq * 1.47;
           const f3 = baseMetalFreq * 2.11;
+          const strikePingFreq = 2200 * airDamp;
           const metalSamples = Math.floor(sr * 0.068);
 
           for (let i = 0; i < metalSamples; i++) {
@@ -228,13 +252,13 @@ function generateSeamlessRainWavBlob(params) {
             const env1 = attack * Math.exp(-t / 0.022);
             const env2 = attack * Math.exp(-t / 0.014);
             const env3 = attack * Math.exp(-t / 0.009);
-
+            const envPing = attack * Math.exp(-t / 0.0035);
             const metalWave = (
-              Math.sin(2 * Math.PI * f1 * t) * 0.55 * env1 +
-              Math.sin(2 * Math.PI * f2 * t) * 0.30 * env2 +
-              Math.sin(2 * Math.PI * f3 * t) * 0.15 * env3
+              Math.sin(2 * Math.PI * f1 * t) * 0.50 * env1 +
+              Math.sin(2 * Math.PI * f2 * t) * 0.28 * env2 +
+              Math.sin(2 * Math.PI * f3 * t) * 0.14 * env3 +
+              Math.sin(2 * Math.PI * strikePingFreq * t) * 0.12 * envPing
             ) * 0.165 * vel;
-
             chL[idx] += metalWave * gainL;
             chR[idx] += metalWave * gainR;
           }
@@ -247,10 +271,8 @@ function generateSeamlessRainWavBlob(params) {
           const gainL = Math.cos((pan + 1) * Math.PI / 4);
           const gainR = Math.sin((pan + 1) * Math.PI / 4);
           const vel = (0.35 + Math.random() * 0.65) * baseSurfaceGain;
-
           const stoneFreq = 650 + Math.random() * 420;
           addCircularModalStrike(startIdx, stoneFreq, stoneFreq * 0.45, 0.015, 0.145 * vel, gainL, gainR);
-
           const wetFreq = 1280 + Math.random() * 680;
           addCircularModalStrike(startIdx, wetFreq, wetFreq * 0.65, 0.010, 0.095 * vel, gainL, gainR);
         }
@@ -262,10 +284,8 @@ function generateSeamlessRainWavBlob(params) {
           const gainL = Math.cos((pan + 1) * Math.PI / 4);
           const gainR = Math.sin((pan + 1) * Math.PI / 4);
           const vel = (0.35 + Math.random() * 0.65) * baseSurfaceGain;
-
           const shingleFreq = 740 + Math.random() * 480;
           addCircularModalStrike(startIdx, shingleFreq, shingleFreq * 0.48, 0.020, 0.135 * vel, gainL, gainR);
-
           const rafterFreq = 180 + Math.random() * 130;
           addCircularModalStrike(startIdx, rafterFreq, rafterFreq * 0.62, 0.038, 0.175 * vel, gainL, gainR);
         }
@@ -301,6 +321,7 @@ function generateSeamlessRainWavBlob(params) {
   const pcmBuffer = new ArrayBuffer(singleChunkByteSize);
   const pcmView = new DataView(pcmBuffer);
   let offset = 0;
+
   for (let i = 0; i < numSamples; i++) {
     const sL = Math.tanh(chL[i] * masterBoost * 1.75) * 0.98;
     const sR = Math.tanh(chR[i] * masterBoost * 1.75) * 0.98;
@@ -319,36 +340,92 @@ function generateSeamlessRainWavBlob(params) {
   return new Blob(parts, { type: 'audio/wav' });
 }
 
-// --- 3. VOLUME DUCKING WITH SAFE MINIMUM FLOOR ---
+// --- 3. VOLUME DUCKING WITH SAFE MINIMUM FLOOR (NEVER < 0.22 DURING ALARM) ---
+let weatherEnvelopeScale = 1.0;
+
 function getTargetRainVolume() {
-  const norm = Math.max(0.01, Math.min(1.0, masterSlider.value / 100));
-  const boostedVol = Math.pow(norm, 0.7);
+  const norm = Math.max(0.04, Math.min(1.0, masterSlider.value / 100));
+  const boostedVol = Math.min(1.0, Math.pow(norm, 0.7) * weatherEnvelopeScale);
 
   if (isMaxVolPreview) {
-    // Keep rain alive at safe minimum 18% so hardware decoder does not suspend
-    return Math.max(0.18, boostedVol * 0.22);
+    // Keep rain alive at safe minimum 22% so hardware decoder never suspends
+    return Math.max(0.22, boostedVol * 0.22);
   }
+
   if (isAlarmRinging) {
     const swellProgress = getAlarmSwellProgress();
-    // Smoothly duck rain down to 22% during swell, never dropping to 0
+    // Smoothly duck rain down to 22% floor during swell, NEVER dropping below 0.22
     const duck = Math.max(0.22, 1.0 - swellProgress * 0.78);
-    return Math.max(0.18, boostedVol * duck);
+    return Math.max(0.22, boostedVol * duck);
   }
-  return boostedVol;
+
+  return Math.max(0.04, boostedVol);
 }
 
-// Watchdog: If the OS or another audio element pauses the rain while isPlaying is active, immediately resume it
+// --- 4. HARDENED HARDWARE AUDIO WATCHDOGS ---
+let isSwappingRainSource = false;
+
+function ensureRainPlaying() {
+  if (!isPlaying || isSwappingRainSource) return;
+  if (!rainPlayer.src && currentRainBlobUrl) {
+    rainPlayer.src = currentRainBlobUrl;
+  }
+  rainPlayer.volume = getTargetRainVolume();
+  if (rainPlayer.paused || rainPlayer.ended) {
+    if (rainPlayer.ended) {
+      rainPlayer.currentTime = 0;
+    }
+    rainPlayer.play().catch(() => {});
+  }
+}
+
+// Watchdog 1: If OS or another element pauses rain while isPlaying is active, resume immediately
 rainPlayer.addEventListener('pause', () => {
-  if (isPlaying) {
-    setTimeout(() => {
-      if (isPlaying && rainPlayer.paused) {
-        rainPlayer.play().catch(() => {});
-      }
-    }, 50);
+  if (isPlaying && !isSwappingRainSource) {
+    setTimeout(ensureRainPlaying, 40);
   }
 });
 
+// Watchdog 2: Catch seamless loop boundary failures on mobile WebKit/Blink
+rainPlayer.addEventListener('ended', () => {
+  if (isPlaying) {
+    rainPlayer.currentTime = 0;
+    rainPlayer.play().catch(() => {});
+  }
+});
+
+// Watchdog 3: Recover from buffer stalls or temporary decoder suspension
+rainPlayer.addEventListener('stalled', () => {
+  if (isPlaying) setTimeout(ensureRainPlaying, 100);
+});
+
+rainPlayer.addEventListener('waiting', () => {
+  if (isPlaying) setTimeout(ensureRainPlaying, 150);
+});
+
+rainPlayer.addEventListener('error', () => {
+  if (isPlaying && !isSwappingRainSource) {
+    setTimeout(() => rebuildRainTrackNow(true), 200);
+  }
+});
+
+// Clean up previous Blob URL ONLY after the new track is confirmed actively playing
+rainPlayer.addEventListener('playing', () => {
+  if (previousRainBlobUrl && previousRainBlobUrl !== currentRainBlobUrl) {
+    const urlToRevoke = previousRainBlobUrl;
+    previousRainBlobUrl = null;
+    setTimeout(() => {
+      try { URL.revokeObjectURL(urlToRevoke); } catch (e) {}
+    }, 5000);
+  }
+  setupMediaSession();
+});
+
 rainPlayer.addEventListener('timeupdate', () => {
+  // Proactively wrap before hitting exact container EOF on strict mobile browsers
+  if (rainPlayer.duration && rainPlayer.currentTime > rainPlayer.duration - 0.35) {
+    rainPlayer.currentTime = 0.05;
+  }
   updateClockAndCheckAlarms();
 });
 
@@ -360,9 +437,9 @@ function setupMediaSession() {
       album: 'Ambient Sleep Space'
     });
     navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused';
-
     navigator.mediaSession.setActionHandler('play', () => {
       if (!isPlaying) powerBtn.click();
+      else ensureRainPlaying();
     });
     navigator.mediaSession.setActionHandler('pause', () => {
       if (isPlaying) powerBtn.click();
@@ -375,17 +452,20 @@ function startBackgroundWorkerClock() {
     const workerCode = `setInterval(() => postMessage('tick'), 1000);`;
     const blob = new Blob([workerCode], { type: 'application/javascript' });
     const worker = new Worker(URL.createObjectURL(blob));
-    worker.onmessage = () => updateClockAndCheckAlarms();
+    worker.onmessage = () => {
+      ensureRainPlaying();
+      updateClockAndCheckAlarms();
+    };
   } catch (e) {}
 }
 
-// --- 4. MOBILE WAKE LOCK & HAPTICS ---
+// --- 5. MOBILE WAKE LOCK & HAPTICS ---
 let wakeLockSentinel = null;
 let wakeLockActive = false;
 const wakeLockBtn = document.getElementById('wakeLockBtn');
 
 async function requestWakeLock() {
-  if ('wakeLock' in navigator) {
+  if ('wakeLock' in navigator && document.visibilityState === 'visible') {
     try {
       wakeLockSentinel = await navigator.wakeLock.request('screen');
       wakeLockActive = true;
@@ -402,7 +482,7 @@ async function requestWakeLock() {
 
 function releaseWakeLock() {
   if (wakeLockSentinel) {
-    wakeLockSentinel.release();
+    wakeLockSentinel.release().catch(() => {});
     wakeLockSentinel = null;
   }
   wakeLockActive = false;
@@ -416,8 +496,18 @@ wakeLockBtn.addEventListener('click', () => {
 });
 
 document.addEventListener('visibilitychange', () => {
-  if (isPlaying && rainPlayer.paused) {
-    rainPlayer.play().catch(() => {});
+  if (document.visibilityState === 'visible') {
+    if (isPlaying) {
+      requestWakeLock();
+      if (pendingHiddenRebuild) {
+        pendingHiddenRebuild = false;
+        rebuildRainTrackNow(true);
+      } else {
+        ensureRainPlaying();
+      }
+    }
+  } else {
+    ensureRainPlaying();
   }
   updateClockAndCheckAlarms();
 });
@@ -428,7 +518,7 @@ function triggerHaptic(pattern = [60]) {
   }
 }
 
-// --- 5. MULTI-SOUND ALARM DEFINITIONS ---
+// --- 6. MULTI-SOUND ALARM DEFINITIONS ---
 const ALARM_SOUND_PROFILES = {
   bowls: {
     name: 'Tibetan Bowls',
@@ -460,7 +550,7 @@ const ALARM_SOUND_PROFILES = {
   }
 };
 
-// --- 6. MULTI-ALARM MANAGER & CLOCK ---
+// --- 7. MULTI-ALARM MANAGER & CLOCK ---
 const clockTimeEl = document.getElementById('clockTime');
 const clockSecondsEl = document.getElementById('clockSeconds');
 const clockDateEl = document.getElementById('clockDate');
@@ -484,7 +574,6 @@ const SWELL_DURATION_SECONDS = 60;
 let isAlarmRinging = false;
 let isMaxVolPreview = false;
 let maxVolTimeout = null;
-
 let activeRingingAlarmId = null;
 let activeRingingSound = 'chimes';
 let swellUiInterval = null;
@@ -506,7 +595,6 @@ function renderAlarms() {
   alarms.forEach(a => {
     const row = document.createElement('div');
     row.className = 'alarm-item';
-
     let snoozeText = '';
     if (a.snoozeUntil && a.snoozeUntil > nowMs) {
       const rem = Math.ceil((a.snoozeUntil - nowMs) / 1000);
@@ -516,7 +604,6 @@ function renderAlarms() {
     }
 
     const soundLabel = ALARM_SOUND_PROFILES[a.sound]?.name || 'Chimes';
-
     row.innerHTML = `
       <div class="alarm-item-left">
         <span class="alarm-item-time ${a.enabled ? '' : 'off'}">${a.time}</span>
@@ -570,7 +657,6 @@ addAlarmBtn.addEventListener('click', () => {
   });
   alarms.sort((a, b) => a.time.localeCompare(b.time));
   renderAlarms();
-
   if (!isPlaying) {
     powerBtn.click();
   }
@@ -579,12 +665,10 @@ addAlarmBtn.addEventListener('click', () => {
 function updateClockAndCheckAlarms() {
   const now = new Date();
   const detectedZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Local Time';
-
   const hours24 = String(now.getHours()).padStart(2, '0');
   const mins24 = String(now.getMinutes()).padStart(2, '0');
   const currentHM = `${hours24}:${mins24}`;
   const secondsStr = String(now.getSeconds()).padStart(2, '0');
-
   const dateStr = now.toLocaleDateString([], {
     weekday: 'short',
     month: 'short',
@@ -610,7 +694,6 @@ function updateClockAndCheckAlarms() {
 
   alarms.forEach(alarm => {
     if (!alarm.enabled) return;
-
     if (alarm.snoozeUntil) {
       needsListRefresh = true;
       if (now.getTime() >= alarm.snoozeUntil) {
@@ -618,7 +701,6 @@ function updateClockAndCheckAlarms() {
         if (!isAlarmRinging) startGentleAlarm(alarm.id, alarm.sound);
       }
     }
-
     if (!isAlarmRinging && !alarm.snoozeUntil) {
       if (currentHM === alarm.time && alarm.lastTriggeredKey !== minuteKey) {
         alarm.lastTriggeredKey = minuteKey;
@@ -630,15 +712,9 @@ function updateClockAndCheckAlarms() {
   if (needsListRefresh) renderAlarms();
 }
 
-setInterval(updateClockAndCheckAlarms, 1000);
-startBackgroundWorkerClock();
-renderAlarms();
-updateClockAndCheckAlarms();
-
-// --- 7. PHYSICAL SURFACE & LOCATION DEFINITIONS ---
+// --- 8. PHYSICAL SURFACE & LOCATION DEFINITIONS ---
 let isPlaying = false;
 let isDimmed = false;
-
 let currentLocation = 'night';
 let activeSurfaces = new Set(['none']);
 let isNaturalCycle = false;
@@ -712,7 +788,7 @@ const LOCATIONS = {
     allowedSurfaces: ['glass', 'tin', 'stone'],
     defaultSurfaces: ['glass'],
     multiSelect: true,
-    bed: 60, tone: 820, foliage: 76, distance: 40, depth: 38,
+    bed: 60, tone: 720, foliage: 76, distance: 40, depth: 38,
     patterFreq: 1450, depthFreq: 210, bedHighpassFreq: 180
   },
   roof: {
@@ -721,7 +797,7 @@ const LOCATIONS = {
     defaultSurfaces: ['shingles'],
     multiSelect: false,
     bed: 74, tone: 860, foliage: 76, distance: 50, depth: 62,
-    patterFreq: 950, depthFreq: 185, bedHighpassFreq: 160
+    patterFreq: 950, depthFreq: 180, bedHighpassFreq: 160
   }
 };
 
@@ -731,7 +807,6 @@ const natureToggleBtn = document.getElementById('natureToggleBtn');
 const statusDot = document.getElementById('statusDot');
 const phaseLabel = document.getElementById('phaseLabel');
 const dimModeBtn = document.getElementById('dimModeBtn');
-
 const surfacesGridEl = document.getElementById('surfacesGrid');
 const surfaceContextHintEl = document.getElementById('surfaceContextHint');
 const dropletControlGroupEl = document.getElementById('dropletControlGroup');
@@ -803,7 +878,6 @@ function renderLocationSurfaces() {
 
     btn.addEventListener('click', () => {
       triggerHaptic([30]);
-
       if (loc.multiSelect) {
         if (activeSurfaces.has(surfKey)) {
           if (activeSurfaces.size > 1) {
@@ -815,16 +889,15 @@ function renderLocationSurfaces() {
       } else {
         activeSurfaces = new Set([surfKey]);
       }
-
       renderLocationSurfaces();
-      rebuildRainTrackNow();
+      rebuildRainTrackNow(true);
     });
 
     surfacesGridEl.appendChild(btn);
   });
 }
 
-// --- 8. SYNCHRONOUS & DEBOUNCED TRACK BUILDER ---
+// --- 9. SAFE TRACK BUILDER (LOCK-SCREEN & BLOB PROTECTED) ---
 function updateUiLabelsOnly() {
   const isNone = activeSurfaces.has('none') || activeSurfaces.size === 0;
   document.getElementById('val-master').textContent = `${masterSlider.value}%`;
@@ -839,8 +912,17 @@ function updateUiLabelsOnly() {
   }
 }
 
-function rebuildRainTrackNow() {
+function rebuildRainTrackNow(fromUserOrVisibleAction = false) {
   updateUiLabelsOnly();
+
+  // CRITICAL LOCK-SCREEN PROTECTION:
+  // Never replace rainPlayer.src while screen is locked/hidden during background timers,
+  // because mobile OS will block .play() without an active user gesture!
+  if (isPlaying && document.visibilityState === 'hidden' && !fromUserOrVisibleAction) {
+    pendingHiddenRebuild = true;
+    return;
+  }
+
   const isNone = activeSurfaces.has('none') || activeSurfaces.size === 0;
   const loc = LOCATIONS[currentLocation];
 
@@ -858,19 +940,33 @@ function rebuildRainTrackNow() {
   });
 
   const newUrl = URL.createObjectURL(wavBlob);
-  const oldUrl = currentRainBlobUrl;
+  if (previousRainBlobUrl && previousRainBlobUrl !== currentRainBlobUrl) {
+    try { URL.revokeObjectURL(previousRainBlobUrl); } catch (e) {}
+  }
+  previousRainBlobUrl = currentRainBlobUrl;
+  currentRainBlob = wavBlob;
   currentRainBlobUrl = newUrl;
 
+  isSwappingRainSource = true;
   rainPlayer.src = newUrl;
   rainPlayer.loop = true;
   rainPlayer.volume = getTargetRainVolume();
 
   if (isPlaying) {
-    rainPlayer.play().catch(err => console.warn('Play error:', err));
-  }
-
-  if (oldUrl) {
-    setTimeout(() => URL.revokeObjectURL(oldUrl), 3000);
+    const playPromise = rainPlayer.play();
+    if (playPromise !== undefined) {
+      playPromise.then(() => {
+        isSwappingRainSource = false;
+      }).catch(err => {
+        isSwappingRainSource = false;
+        console.warn('Play retry needed:', err);
+        setTimeout(ensureRainPlaying, 80);
+      });
+    } else {
+      isSwappingRainSource = false;
+    }
+  } else {
+    isSwappingRainSource = false;
   }
 }
 
@@ -879,11 +975,11 @@ function updateParameters() {
   updateUiLabelsOnly();
   clearTimeout(sliderDebounceTimer);
   sliderDebounceTimer = setTimeout(() => {
-    rebuildRainTrackNow();
-  }, 220);
+    rebuildRainTrackNow(true);
+  }, 240);
 }
 
-// --- 9. HIGH-VOLUME ALARM SWELL & SAFE DUCKING ---
+// --- 10. HIGH-VOLUME ALARM SWELL & SAFE DUCKING ---
 function buildAlarmLoopWavBlob(profile) {
   const sr = SAMPLE_RATE;
   const dur = 14.0;
@@ -899,7 +995,6 @@ function buildAlarmLoopWavBlob(profile) {
     const freq = allNotes[(idx * 3 + Math.floor(Math.random() * 2)) % allNotes.length];
     const harmFreq = freq * profile.harmRatio;
     const noteSamples = Math.floor(sr * profile.decay);
-
     const pan = ((idx % 2 === 0 ? 1 : -1) * (0.25 + (idx % 3) * 0.18));
     const gainL = Math.cos((pan + 1) * Math.PI / 4);
     const gainR = Math.sin((pan + 1) * Math.PI / 4);
@@ -910,11 +1005,9 @@ function buildAlarmLoopWavBlob(profile) {
       const attack = Math.min(1.0, t / 0.05);
       const envMain = attack * Math.exp(-t / (profile.decay * 0.35));
       const envHarm = attack * Math.exp(-t / (profile.decay * 0.18));
-
       const mainWave = Math.sin(2 * Math.PI * freq * t);
       const harmWave = Math.sin(2 * Math.PI * harmFreq * t);
       const sample = (mainWave * 0.72 * envMain) + (harmWave * 0.24 * envHarm);
-
       chL[cIdx] += sample * gainL;
       chR[cIdx] += sample * gainR;
     }
@@ -930,6 +1023,7 @@ function buildAlarmLoopWavBlob(profile) {
   function writeStr(o, s) {
     for (let i = 0; i < s.length; i++) view.setUint8(o + i, s.charCodeAt(i));
   }
+
   writeStr(0, 'RIFF');
   view.setUint32(4, 36 + totalSize, true);
   writeStr(8, 'WAVE');
@@ -947,6 +1041,7 @@ function buildAlarmLoopWavBlob(profile) {
   const pcm = new ArrayBuffer(singleSize);
   const pcmView = new DataView(pcm);
   let offset = 0;
+
   for (let i = 0; i < numSamples; i++) {
     const sL = Math.tanh(chL[i] * 1.8) * 0.98;
     const sR = Math.tanh(chR[i] * 1.8) * 0.98;
@@ -966,39 +1061,55 @@ function getAlarmSwellProgress() {
   if (isMaxVolPreview) return 1.0;
   if (!isAlarmRinging) return 0;
   const elapsedSec = (Date.now() - alarmStartTimeMs) / 1000;
-  return Math.min(1.0, Math.max(0.01, elapsedSec / SWELL_DURATION_SECONDS));
+  return Math.min(1.0, Math.max(0.02, elapsedSec / SWELL_DURATION_SECONDS));
+}
+
+function primeAlarmPlayerForLockScreen() {
+  const defaultProfile = ALARM_SOUND_PROFILES[alarmSoundSelect.value] || ALARM_SOUND_PROFILES.chimes;
+  if (!currentAlarmBlobUrl) {
+    currentAlarmBlob = buildAlarmLoopWavBlob(defaultProfile);
+    currentAlarmBlobUrl = URL.createObjectURL(currentAlarmBlob);
+    alarmPlayer.src = currentAlarmBlobUrl;
+  }
+  if (!isAudioUnlocked) {
+    alarmPlayer.volume = 0.01;
+    alarmPlayer.play().then(() => {
+      alarmPlayer.pause();
+      alarmPlayer.currentTime = 0;
+      isAudioUnlocked = true;
+    }).catch(() => {});
+  }
 }
 
 function startHardwareAlarmLoop(soundKey, swellSeconds) {
   const profile = ALARM_SOUND_PROFILES[soundKey] || ALARM_SOUND_PROFILES.chimes;
   const wavBlob = buildAlarmLoopWavBlob(profile);
-  const url = URL.createObjectURL(wavBlob);
+  const oldAlarmUrl = currentAlarmBlobUrl;
+  currentAlarmBlob = wavBlob;
+  currentAlarmBlobUrl = URL.createObjectURL(wavBlob);
 
-  if (currentAlarmBlobUrl) URL.revokeObjectURL(currentAlarmBlobUrl);
-  currentAlarmBlobUrl = url;
-
-  alarmPlayer.src = url;
+  alarmPlayer.src = currentAlarmBlobUrl;
   alarmPlayer.loop = true;
+
+  if (oldAlarmUrl) {
+    setTimeout(() => {
+      try { URL.revokeObjectURL(oldAlarmUrl); } catch (e) {}
+    }, 5000);
+  }
 
   clearInterval(alarmSwellTimer);
 
   if (swellSeconds > 0) {
-    alarmPlayer.volume = 0.04;
+    alarmPlayer.volume = 0.02;
     alarmPlayer.play().catch(() => {});
-
     const startMs = Date.now();
     alarmSwellTimer = setInterval(() => {
       const prog = Math.min(1.0, (Date.now() - startMs) / (swellSeconds * 1000));
-      alarmPlayer.volume = Math.max(0.04, Math.min(1.0, prog));
-
-      // Keep rain playing continuously with gentle background ducking
+      alarmPlayer.volume = Math.max(0.02, Math.min(1.0, prog));
       if (rainPlayer) {
         rainPlayer.volume = getTargetRainVolume();
-        if (rainPlayer.paused && isPlaying) {
-          rainPlayer.play().catch(() => {});
-        }
+        ensureRainPlaying();
       }
-
       if (prog >= 1.0) clearInterval(alarmSwellTimer);
     }, 250);
   } else {
@@ -1006,9 +1117,7 @@ function startHardwareAlarmLoop(soundKey, swellSeconds) {
     alarmPlayer.play().catch(() => {});
     if (rainPlayer) {
       rainPlayer.volume = getTargetRainVolume();
-      if (rainPlayer.paused && isPlaying) {
-        rainPlayer.play().catch(() => {});
-      }
+      ensureRainPlaying();
     }
   }
 }
@@ -1026,34 +1135,27 @@ function stopMaxVolPreview() {
   clearTimeout(maxVolTimeout);
   testMaxVolBtn.classList.remove('active-max');
   testMaxVolBtn.textContent = '🔊 Max Vol';
-
   if (!isAlarmRinging) {
     stopHardwareAlarmLoop();
-    // Restore full rain volume and verify it is running
     if (rainPlayer && isPlaying) {
       rainPlayer.volume = getTargetRainVolume();
-      if (rainPlayer.paused) rainPlayer.play().catch(() => {});
+      ensureRainPlaying();
     }
   }
 }
 
 testMaxVolBtn.addEventListener('click', () => {
   triggerHaptic([60]);
-
   if (isMaxVolPreview) {
     stopMaxVolPreview();
     return;
   }
-
   if (isAlarmRinging) stopRingingChimes();
-
   isMaxVolPreview = true;
   testMaxVolBtn.classList.add('active-max');
   testMaxVolBtn.textContent = '⏹ Stop Max';
-
   const snd = alarmSoundSelect.value || 'chimes';
   startHardwareAlarmLoop(snd, 0);
-
   maxVolTimeout = setTimeout(() => {
     if (isMaxVolPreview) stopMaxVolPreview();
   }, 8000);
@@ -1062,30 +1164,22 @@ testMaxVolBtn.addEventListener('click', () => {
 function startGentleAlarm(alarmId = null, soundKey = null) {
   if (isAlarmRinging) return;
   if (isMaxVolPreview) stopMaxVolPreview();
-
   requestWakeLock();
   triggerHaptic([120, 60, 120]);
-
   isAlarmRinging = true;
   activeRingingAlarmId = alarmId;
   activeRingingSound = soundKey || alarmSoundSelect.value || 'chimes';
   alarmStartTimeMs = Date.now();
-
   fullscreenOverlay.classList.add('active');
   startHardwareAlarmLoop(activeRingingSound, SWELL_DURATION_SECONDS);
 
-  // Guarantee rain keeps playing alongside the ringing alarm
-  if (rainPlayer && isPlaying && rainPlayer.paused) {
-    rainPlayer.play().catch(() => {});
-  }
+  ensureRainPlaying();
 
   const soundObj = ALARM_SOUND_PROFILES[activeRingingSound] || ALARM_SOUND_PROFILES.chimes;
-
   swellUiInterval = setInterval(() => {
     const prog = getAlarmSwellProgress();
-    const pct = Math.max(1, Math.round(prog * 100));
-    const rainPct = Math.max(18, Math.round((1.0 - prog * 0.78) * 100));
-
+    const pct = Math.max(2, Math.round(prog * 100));
+    const rainPct = Math.max(22, Math.round((1.0 - prog * 0.78) * 100));
     overlaySwellText.textContent = `✨ ${soundObj.name}: ${pct}% | 🌧️ Rain: ${rainPct}%`;
     overlaySwellFill.style.width = `${pct}%`;
   }, 250);
@@ -1095,16 +1189,12 @@ function stopRingingChimes() {
   isAlarmRinging = false;
   clearInterval(swellUiInterval);
   stopHardwareAlarmLoop();
-
   fullscreenOverlay.classList.remove('active');
-  overlaySwellFill.style.width = '1%';
+  overlaySwellFill.style.width = '2%';
 
-  // RESUME RAIN IMMEDIATELY: Ensure rain returns to full volume and keeps playing
   if (rainPlayer && isPlaying) {
     rainPlayer.volume = getTargetRainVolume();
-    if (rainPlayer.paused) {
-      rainPlayer.play().catch(() => {});
-    }
+    ensureRainPlaying();
   }
 }
 
@@ -1112,7 +1202,6 @@ giantSnoozeBtn.addEventListener('click', () => {
   triggerHaptic([70, 40, 70]);
   const targetId = activeRingingAlarmId;
   stopRingingChimes();
-
   const targetAlarm = alarms.find(a => a.id === targetId) || alarms[0];
   if (targetAlarm) {
     targetAlarm.enabled = true;
@@ -1125,7 +1214,6 @@ giantStopBtn.addEventListener('click', () => {
   triggerHaptic([140]);
   const targetId = activeRingingAlarmId;
   stopRingingChimes();
-
   const targetAlarm = alarms.find(a => a.id === targetId);
   if (targetAlarm) {
     targetAlarm.snoozeUntil = null;
@@ -1137,21 +1225,19 @@ testAlarmBtn.addEventListener('click', () => {
   startGentleAlarm(alarms[0]?.id || null, alarmSoundSelect.value);
 });
 
-// --- 10. WEATHER SCENARIO MODIFIERS ---
+// --- 11. WEATHER SCENARIO MODIFIERS (LOCK-SCREEN SAFE) ---
 const WEATHER_MODIFIERS = [
-  { name: 'Passing Drizzle', bedScale: 0.65, toneScale: 0.85, dropScale: 0.70, depthScale: 0.75, duration: 45000 },
-  { name: 'Steady Shower', bedScale: 1.00, toneScale: 1.00, dropScale: 1.00, depthScale: 1.00, duration: 60000 },
-  { name: 'Heavy Cloudburst', bedScale: 1.18, toneScale: 1.12, dropScale: 1.25, depthScale: 1.20, duration: 50000 },
-  { name: 'Clearing Drip', bedScale: 0.55, toneScale: 0.90, dropScale: 1.15, depthScale: 0.65, duration: 45000 }
+  { name: 'Passing Drizzle', bedScale: 0.65, toneScale: 0.85, dropScale: 0.70, depthScale: 0.75, volScale: 0.82, duration: 45000 },
+  { name: 'Steady Shower', bedScale: 1.00, toneScale: 1.00, dropScale: 1.00, depthScale: 1.00, volScale: 1.00, duration: 60000 },
+  { name: 'Heavy Cloudburst', bedScale: 1.18, toneScale: 1.12, dropScale: 1.25, depthScale: 1.20, volScale: 1.12, duration: 50000 },
+  { name: 'Clearing Drip', bedScale: 0.55, toneScale: 0.90, dropScale: 1.15, depthScale: 0.65, volScale: 0.76, duration: 45000 }
 ];
 
 function runWeatherCycle() {
   if (!isNaturalCycle) return;
-
   const baseLoc = LOCATIONS[currentLocation];
   currentPhaseIndex = (currentPhaseIndex + 1 + Math.floor(Math.random() * 2)) % WEATHER_MODIFIERS.length;
   const mod = WEATHER_MODIFIERS[currentPhaseIndex];
-
   phaseLabel.textContent = `${mod.name}`;
 
   const targetBed = Math.min(100, Math.max(30, Math.round(baseLoc.bed * mod.bedScale)));
@@ -1165,13 +1251,21 @@ function runWeatherCycle() {
   toneSlider.value = targetTone;
   foliageSlider.value = targetDrop;
   depthSlider.value = targetDepth;
-  rebuildRainTrackNow();
+  weatherEnvelopeScale = mod.volScale;
+
+  // Update volume envelope safely without breaking lock-screen hardware playback
+  updateUiLabelsOnly();
+  if (document.visibilityState === 'visible') {
+    rebuildRainTrackNow(false);
+  } else {
+    pendingHiddenRebuild = true;
+  }
 
   const jitter = (Math.random() * 10000) - 5000;
   weatherCycleTimer = setTimeout(runWeatherCycle, mod.duration + jitter);
 }
 
-// --- 11. UI EVENT LISTENERS ---
+// --- 12. UI EVENT LISTENERS ---
 powerBtn.addEventListener('click', () => {
   triggerHaptic([50]);
   if (isPlaying) {
@@ -1183,8 +1277,9 @@ powerBtn.addEventListener('click', () => {
     setupMediaSession();
   } else {
     isPlaying = true;
+    primeAlarmPlayerForLockScreen();
     if (!currentRainBlobUrl || !rainPlayer.src) {
-      rebuildRainTrackNow();
+      rebuildRainTrackNow(true);
     }
     rainPlayer.volume = getTargetRainVolume();
     rainPlayer.play().then(() => {
@@ -1193,8 +1288,8 @@ powerBtn.addEventListener('click', () => {
       requestWakeLock();
       setupMediaSession();
     }).catch(err => {
-      console.warn('Playback gesture required:', err);
-      rebuildRainTrackNow();
+      console.warn('Playback gesture retry:', err);
+      rebuildRainTrackNow(true);
     });
   }
 });
@@ -1206,7 +1301,6 @@ document.querySelectorAll('.loc-btn').forEach(btn => {
     btn.classList.add('selected');
     currentLocation = btn.dataset.loc;
     const loc = LOCATIONS[currentLocation];
-
     activeSurfaces = new Set(loc.defaultSurfaces);
     renderLocationSurfaces();
 
@@ -1214,13 +1308,14 @@ document.querySelectorAll('.loc-btn').forEach(btn => {
       clearTimeout(weatherCycleTimer);
       runWeatherCycle();
     } else {
+      weatherEnvelopeScale = 1.0;
       phaseLabel.textContent = `Steady (${loc.name})`;
       bedSlider.value = loc.bed;
       toneSlider.value = loc.tone;
       foliageSlider.value = loc.foliage;
       distanceSlider.value = loc.distance;
       depthSlider.value = loc.depth;
-      rebuildRainTrackNow();
+      rebuildRainTrackNow(true);
     }
   });
 });
@@ -1231,12 +1326,13 @@ natureToggleBtn.addEventListener('click', () => {
   natureToggleBtn.classList.toggle('active', isNaturalCycle);
   statusDot.classList.toggle('pulsing', isNaturalCycle);
   natureToggleBtn.textContent = isNaturalCycle ? '🌱 Cycle: ON' : '🌱 Cycle: OFF';
-
   clearTimeout(weatherCycleTimer);
   if (isNaturalCycle) {
     if (!isPlaying) powerBtn.click();
     runWeatherCycle();
   } else {
+    weatherEnvelopeScale = 1.0;
+    updateUiLabelsOnly();
     phaseLabel.textContent = `Steady (${LOCATIONS[currentLocation].name})`;
   }
 });
@@ -1255,18 +1351,16 @@ synthPanel.addEventListener('click', (e) => {
   }
 });
 
+// Master slider updates hardware volume immediately WITHOUT rebuilding the WAV or interrupting playback
 masterSlider.addEventListener('input', () => {
-  document.getElementById('val-master').textContent = `${masterSlider.value}%`;
-  if (rainPlayer) {
-    rainPlayer.volume = getTargetRainVolume();
-  }
-  updateParameters();
+  updateUiLabelsOnly();
 });
 
 [bedSlider, toneSlider, foliageSlider, distanceSlider, depthSlider].forEach(el => {
   el.addEventListener('input', () => {
     if (isNaturalCycle) {
       isNaturalCycle = false;
+      weatherEnvelopeScale = 1.0;
       clearTimeout(weatherCycleTimer);
       natureToggleBtn.classList.remove('active');
       statusDot.classList.remove('pulsing');
@@ -1278,10 +1372,14 @@ masterSlider.addEventListener('input', () => {
 });
 
 // Initialize on page load synchronously
+setInterval(updateClockAndCheckAlarms, 1000);
+startBackgroundWorkerClock();
+renderAlarms();
+updateClockAndCheckAlarms();
 renderLocationSurfaces();
-rebuildRainTrackNow();
+rebuildRainTrackNow(true);
 
-// --- 12. CANVAS RAIN VISUALIZER ---
+// --- 13. CANVAS RAIN VISUALIZER ---
 const canvas = document.getElementById('rainCanvas');
 const ctx = canvas.getContext('2d');
 let drops = [];
@@ -1310,7 +1408,7 @@ function animateNightRain() {
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
     const baseIntensity = isPlaying ? (Number(bedSlider.value) / 100) : 0.2;
-    const duckFactor = (isAlarmRinging || isMaxVolPreview) ? Math.max(0.18, 1.0 - (getAlarmSwellProgress() * 0.78)) : 1.0;
+    const duckFactor = (isAlarmRinging || isMaxVolPreview) ? Math.max(0.22, 1.0 - (getAlarmSwellProgress() * 0.78)) : 1.0;
     const intensity = baseIntensity * duckFactor;
     const activeCount = Math.floor(drops.length * intensity);
 
@@ -1336,7 +1434,7 @@ function animateNightRain() {
 }
 animateNightRain();
 
-// --- 13. PWA SERVICE WORKER & ONE-TAP APP INSTALLER ---
+// --- 14. PWA SERVICE WORKER & ONE-TAP APP INSTALLER ---
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('./sw.js').catch(() => {});
