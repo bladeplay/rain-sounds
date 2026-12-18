@@ -13,6 +13,10 @@
 </head>
 <body>
 
+  <!-- AMBIENT GIF WALLPAPER LAYER (Seated behind Canvas & HUD) -->
+  <div id="bgGifLayer" class="bg-gif-layer" aria-hidden="true"></div>
+
+  <!-- RAIN VISUALIZER CANVAS -->
   <canvas id="rainCanvas"></canvas>
 
   <!-- NATIVE HARDWARE AUDIO PLAYERS (Lock-Screen Safe) -->
@@ -59,11 +63,11 @@
     <div class="theme-bar">
       <span class="theme-label">🎨 HUD Theme</span>
       <div class="theme-pills" id="themeSelector">
-        <button class="theme-pill active" data-theme="midnight" title="Midnight Slate">🌙 Night</button>
-        <button class="theme-pill capri-pill" data-theme="capri" title="Capri - Cyberpunk Edgerunners S2">👾 Capri</button>
-        <button class="theme-pill" data-theme="oled" title="True OLED Red (Zero Blue Light)">🩸 OLED</button>
-        <button class="theme-pill" data-theme="canopy" title="Emerald Canopy">🌿 Forest</button>
-        <button class="theme-pill" data-theme="sand" title="Warm Amber Dusk">🏜️ Amber</button>
+        <button type="button" class="theme-pill active" data-theme="midnight" title="Midnight Slate">🌙 Night</button>
+        <button type="button" class="theme-pill capri-pill" data-theme="capri" title="Capri - Cyberpunk Edgerunners S2">👾 Capri</button>
+        <button type="button" class="theme-pill" data-theme="oled" title="True OLED Red (Zero Blue Light)">🩸 OLED</button>
+        <button type="button" class="theme-pill" data-theme="canopy" title="Emerald Canopy">🌿 Forest</button>
+        <button type="button" class="theme-pill" data-theme="sand" title="Warm Amber Dusk">🏜️ Amber</button>
       </div>
     </div>
 
@@ -183,9 +187,50 @@
     </div>
 
     <div class="bottom-bar">
-      <button id="dimModeBtn" class="action-btn">🕶️ Screen Dim: OFF</button>
-      <button id="wakeLockBtn" class="action-btn">🔋 Screen Sleep: Allowed</button>
-      <button id="installAppBtn" class="action-btn" style="display:none; border-color:var(--alarm-gold); color:var(--alarm-gold);">📲 Install App</button>
+      <button type="button" id="openWallpaperBtn" class="action-btn">🖼️ BG GIF</button>
+      <button type="button" id="dimModeBtn" class="action-btn">🕶️ Dim: OFF</button>
+      <button type="button" id="wakeLockBtn" class="action-btn">🔋 Sleep: OK</button>
+      <button type="button" id="installAppBtn" class="action-btn" style="display:none; border-color:var(--alarm-gold); color:var(--alarm-gold);">📲 Install</button>
+    </div>
+  </div>
+
+  <!-- DISCORD-STYLE GIF WALLPAPER & FAVORITES MODAL -->
+  <div id="gifModal" class="gif-modal" aria-hidden="true">
+    <div class="gif-modal-backdrop" id="gifModalBackdrop"></div>
+    <div class="gif-modal-sheet">
+      <div class="gif-modal-header">
+        <div class="gif-modal-title">
+          <span>🖼️ Ambient GIF Wallpaper</span>
+          <span class="gif-modal-subtitle">Select a preset, favorite ❤️, or paste any direct GIF/image link</span>
+        </div>
+        <button type="button" class="gif-modal-close" id="closeGifModalBtn">✕</button>
+      </div>
+
+      <!-- Custom URL Importer -->
+      <div class="gif-url-importer">
+        <input type="url" id="customGifInput" placeholder="Paste GIF/WebP/Image URL (https://...)" autocomplete="off">
+        <button type="button" id="applyCustomGifBtn" class="pill-submit-btn">Apply</button>
+        <button type="button" id="favCustomGifBtn" class="pill-icon-btn" title="Save URL to Favorites">❤️</button>
+      </div>
+
+      <!-- Opacity / Dimmer Control -->
+      <div class="gif-dimmer-bar">
+        <span class="dimmer-label">BG Opacity: <strong id="val-bg-opacity">45%</strong></span>
+        <input type="range" id="bgOpacitySlider" min="10" max="100" value="45" step="5">
+        <button type="button" id="clearBgBtn" class="pill-danger-btn">Clear BG</button>
+      </div>
+
+      <!-- Discord-Style Category Navigation -->
+      <div class="gif-category-tabs" id="gifCategoryTabs">
+        <button type="button" class="cat-tab active" data-cat="favs">❤️ Favorites</button>
+        <button type="button" class="cat-tab" data-cat="rain">🌧️ Cozy Rain</button>
+        <button type="button" class="cat-tab" data-cat="cyber">👾 Cyberpunk</button>
+        <button type="button" class="cat-tab" data-cat="pixel">🕹️ Pixel Art</button>
+        <button type="button" class="cat-tab" data-cat="lofi">☕ Lo-Fi</button>
+      </div>
+
+      <!-- Scrollable Thumbnail Grid -->
+      <div class="gif-grid" id="gifGrid"></div>
     </div>
   </div>
 
