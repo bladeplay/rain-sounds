@@ -19,7 +19,7 @@ if (!rainPlayer) {
 }
 rainPlayer.loop = true;
 rainPlayer.playsInline = true;
-rainPlayer. setAttribute('playsinline', '');
+rainPlayer.setAttribute('playsinline', '');
 rainPlayer.setAttribute('webkit-playsinline', '');
 rainPlayer.preload = 'auto';
 rainPlayer.style.display = 'none';
@@ -65,7 +65,6 @@ function generateSeamlessRainWavBlob(params) {
   const depthNorm = params.depth / 100;
 
   const distAtten = 1.0 - (distNorm * 0.40);
-  // Master level is baked at a healthy nominal ceiling; live volume slider controls hardware gain
   const masterBoost = 1.35;
 
   const fadeSamples = Math.floor(sr * 1.5);
@@ -179,11 +178,9 @@ function generateSeamlessRainWavBlob(params) {
           const gainR = Math.sin((pan + 1) * Math.PI / 4);
           const vel = (0.35 + Math.random() * 0.65) * baseSurfaceGain;
 
-          // Broadleaf flex thud (620 Hz -> 260 Hz)
           const baseLeaf = 580 + Math.random() * 440;
           addCircularModalStrike(startIdx, baseLeaf, baseLeaf * 0.42, 0.026, 0.145 * vel, gainL, gainR);
 
-          // Papery rustle burst (1800-4500 Hz)
           const rustleSamples = Math.floor(sr * 0.012);
           for (let r = 0; r < rustleSamples; r++) {
             const rIdx = (startIdx + r) % numSamples;
@@ -193,7 +190,6 @@ function generateSeamlessRainWavBlob(params) {
             chR[rIdx] += rNoise * gainR;
           }
 
-          // Delayed tip drip (70-130ms later)
           if (Math.random() < 0.68) {
             const delaySec = 0.070 + Math.random() * 0.060;
             const dropStart = (startIdx + Math.floor(sr * delaySec)) % numSamples;
@@ -348,13 +344,11 @@ function getTargetRainVolume() {
   const boostedVol = Math.min(1.0, Math.pow(norm, 0.7) * weatherEnvelopeScale);
 
   if (isMaxVolPreview) {
-    // Keep rain alive at safe minimum 22% so hardware decoder never suspends
     return Math.max(0.22, boostedVol * 0.22);
   }
 
   if (isAlarmRinging) {
     const swellProgress = getAlarmSwellProgress();
-    // Smoothly duck rain down to 22% floor during swell, NEVER dropping below 0.22
     const duck = Math.max(0.22, 1.0 - swellProgress * 0.78);
     return Math.max(0.22, boostedVol * duck);
   }
@@ -379,14 +373,12 @@ function ensureRainPlaying() {
   }
 }
 
-// Watchdog 1: If OS or another element pauses rain while isPlaying is active, resume immediately
 rainPlayer.addEventListener('pause', () => {
   if (isPlaying && !isSwappingRainSource) {
     setTimeout(ensureRainPlaying, 40);
   }
 });
 
-// Watchdog 2: Catch seamless loop boundary failures on mobile WebKit/Blink
 rainPlayer.addEventListener('ended', () => {
   if (isPlaying) {
     rainPlayer.currentTime = 0;
@@ -394,7 +386,6 @@ rainPlayer.addEventListener('ended', () => {
   }
 });
 
-// Watchdog 3: Recover from buffer stalls or temporary decoder suspension
 rainPlayer.addEventListener('stalled', () => {
   if (isPlaying) setTimeout(ensureRainPlaying, 100);
 });
@@ -409,7 +400,6 @@ rainPlayer.addEventListener('error', () => {
   }
 });
 
-// Clean up previous Blob URL ONLY after the new track is confirmed actively playing
 rainPlayer.addEventListener('playing', () => {
   if (previousRainBlobUrl && previousRainBlobUrl !== currentRainBlobUrl) {
     const urlToRevoke = previousRainBlobUrl;
@@ -422,7 +412,6 @@ rainPlayer.addEventListener('playing', () => {
 });
 
 rainPlayer.addEventListener('timeupdate', () => {
-  // Proactively wrap before hitting exact container EOF on strict mobile browsers
   if (rainPlayer.duration && rainPlayer.currentTime > rainPlayer.duration - 0.35) {
     rainPlayer.currentTime = 0.05;
   }
@@ -915,9 +904,6 @@ function updateUiLabelsOnly() {
 function rebuildRainTrackNow(fromUserOrVisibleAction = false) {
   updateUiLabelsOnly();
 
-  // CRITICAL LOCK-SCREEN PROTECTION:
-  // Never replace rainPlayer.src while screen is locked/hidden during background timers,
-  // because mobile OS will block .play() without an active user gesture!
   if (isPlaying && document.visibilityState === 'hidden' && !fromUserOrVisibleAction) {
     pendingHiddenRebuild = true;
     return;
@@ -1253,7 +1239,6 @@ function runWeatherCycle() {
   depthSlider.value = targetDepth;
   weatherEnvelopeScale = mod.volScale;
 
-  // Update volume envelope safely without breaking lock-screen hardware playback
   updateUiLabelsOnly();
   if (document.visibilityState === 'visible') {
     rebuildRainTrackNow(false);
@@ -1351,7 +1336,6 @@ synthPanel.addEventListener('click', (e) => {
   }
 });
 
-// Master slider updates hardware volume immediately WITHOUT rebuilding the WAV or interrupting playback
 masterSlider.addEventListener('input', () => {
   updateUiLabelsOnly();
 });
@@ -1371,7 +1355,7 @@ masterSlider.addEventListener('input', () => {
   });
 });
 
-// Initialize on page load synchronously
+// Initialize core engine
 setInterval(updateClockAndCheckAlarms, 1000);
 startBackgroundWorkerClock();
 renderAlarms();
@@ -1379,123 +1363,179 @@ updateClockAndCheckAlarms();
 renderLocationSurfaces();
 rebuildRainTrackNow(true);
 
-// --- 13. CANVAS RAIN VISUALIZER ---
-const canvas = document.getElementById('rainCanvas');
-const ctx = canvas.getContext('2d');
-let drops = [];
-
-function resizeCanvas() {
-  canvas.width = window.innerWidth;
-  canvas.height = window.innerHeight;
-}
-window.addEventListener('resize', resizeCanvas);
-resizeCanvas();
-
-const dropCount = window.innerWidth < 600 ? 110 : 200;
-for (let i = 0; i < dropCount; i++) {
-  drops.push({
-    x: Math.random() * canvas.width,
-    y: Math.random() * canvas.height,
-    length: 7 + Math.random() * 12,
-    speed: 4 + Math.random() * 5,
-    alpha: 0.08 + Math.random() * 0.16
-  });
-}
-
-function animateNightRain() {
-  if (document.visibilityState === 'visible') {
-    ctx.fillStyle = 'rgba(7, 10, 18, 0.3)';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-    const baseIntensity = isPlaying ? (Number(bedSlider.value) / 100) : 0.2;
-    const duckFactor = (isAlarmRinging || isMaxVolPreview) ? Math.max(0.22, 1.0 - (getAlarmSwellProgress() * 0.78)) : 1.0;
-    const intensity = baseIntensity * duckFactor;
-    const activeCount = Math.floor(drops.length * intensity);
-
-    for (let i = 0; i < activeCount; i++) {
-      const d = drops[i];
-      ctx.strokeStyle = (isAlarmRinging || isMaxVolPreview)
-        ? `rgba(251, 191, 36, ${d.alpha * 0.9})`
-        : `rgba(148, 180, 230, ${d.alpha * (0.5 + intensity * 0.7)})`;
-      ctx.lineWidth = currentLocation === 'window' ? 1.3 : 1;
-      ctx.beginPath();
-      ctx.moveTo(d.x, d.y);
-      ctx.lineTo(d.x, d.y + d.length * (0.7 + intensity * 0.5));
-      ctx.stroke();
-
-      d.y += d.speed * (0.7 + intensity * 0.6);
-      if (d.y > canvas.height) {
-        d.y = -20;
-        d.x = Math.random() * canvas.width;
-      }
-    }
-  }
-  requestAnimationFrame(animateNightRain);
-}
-animateNightRain();
-
-// --- 14. MULTI-THEME ENGINE & THEME-AWARE CANVAS RAIN VISUALIZER ---
+// --- 13. UNIFIED MULTI-THEME ENGINE & CANVAS RAIN VISUALIZER ---
 const THEME_CONFIGS = {
   midnight: {
     metaColor: '#070a12',
     canvasBg: 'rgba(7, 10, 18, 0.32)',
     dropColors: ['148, 180, 230'],
-    alarmColor: '251, 191, 36'
+    alarmColor: '251, 191, 36',
+    cssVars: {
+      '--bg-dark': '#070a12',
+      '--panel-bg': 'rgba(14, 20, 34, 0.92)',
+      '--accent': '#60a5fa',
+      '--accent-glow': 'rgba(96, 165, 250, 0.28)',
+      '--text-main': '#f8fafc',
+      '--text-muted': '#94a3b8',
+      '--border': 'rgba(148, 163, 184, 0.15)',
+      '--status-active': '#34d399',
+      '--alarm-gold': '#fbbf24',
+      '--alarm-glow': 'rgba(251, 191, 36, 0.35)'
+    }
   },
   capri: {
     metaColor: '#050308',
     canvasBg: 'rgba(5, 3, 8, 0.36)',
-    // Capri's signature Hot Pink hair, Neon Green eye-band, and Electric Blue iris
     dropColors: ['255, 30, 138', '0, 255, 102', '0, 229, 255'],
-    alarmColor: '0, 255, 102'
+    alarmColor: '0, 255, 102',
+    cssVars: {
+      '--bg-dark': '#050308',
+      '--panel-bg': 'rgba(10, 6, 16, 0.94)',
+      '--accent': '#ff1e8a',
+      '--accent-glow': 'rgba(255, 30, 138, 0.42)',
+      '--text-main': '#ffffff',
+      '--text-muted': '#b39ddb',
+      '--border': 'rgba(255, 30, 138, 0.35)',
+      '--status-active': '#00ff66',
+      '--alarm-gold': '#00ff66',
+      '--alarm-glow': 'rgba(0, 255, 102, 0.40)'
+    }
   },
   oled: {
     metaColor: '#000000',
     canvasBg: 'rgba(0, 0, 0, 0.42)',
     dropColors: ['220, 38, 38'],
-    alarmColor: '249, 115, 22'
+    alarmColor: '249, 115, 22',
+    cssVars: {
+      '--bg-dark': '#000000',
+      '--panel-bg': 'rgba(6, 2, 2, 0.96)',
+      '--accent': '#ef4444',
+      '--accent-glow': 'rgba(239, 68, 68, 0.28)',
+      '--text-main': '#fca5a5',
+      '--text-muted': '#7f1d1d',
+      '--border': 'rgba(239, 68, 68, 0.22)',
+      '--status-active': '#f97316',
+      '--alarm-gold': '#f97316',
+      '--alarm-glow': 'rgba(249, 115, 22, 0.32)'
+    }
   },
   canopy: {
     metaColor: '#040d0a',
     canvasBg: 'rgba(4, 13, 10, 0.32)',
     dropColors: ['52, 211, 153', '16, 185, 129'],
-    alarmColor: '163, 230, 53'
+    alarmColor: '163, 230, 53',
+    cssVars: {
+      '--bg-dark': '#040d0a',
+      '--panel-bg': 'rgba(8, 22, 17, 0.92)',
+      '--accent': '#10b981',
+      '--accent-glow': 'rgba(16, 185, 129, 0.28)',
+      '--text-main': '#ecfdf5',
+      '--text-muted': '#6ee7b7',
+      '--border': 'rgba(16, 185, 129, 0.20)',
+      '--status-active': '#a3e635',
+      '--alarm-gold': '#a3e635',
+      '--alarm-glow': 'rgba(163, 230, 53, 0.32)'
+    }
   },
   sand: {
     metaColor: '#0e0906',
     canvasBg: 'rgba(14, 9, 6, 0.34)',
     dropColors: ['245, 158, 11', '251, 191, 36'],
-    alarmColor: '251, 113, 133'
+    alarmColor: '251, 113, 133',
+    cssVars: {
+      '--bg-dark': '#0e0906',
+      '--panel-bg': 'rgba(24, 16, 11, 0.92)',
+      '--accent': '#f59e0b',
+      '--accent-glow': 'rgba(245, 158, 11, 0.28)',
+      '--text-main': '#fef3c7',
+      '--text-muted': '#d97706',
+      '--border': 'rgba(245, 158, 11, 0.20)',
+      '--status-active': '#fb7185',
+      '--alarm-gold': '#fb7185',
+      '--alarm-glow': 'rgba(251, 113, 133, 0.32)'
+    }
   }
 };
 
-let currentTheme = localStorage.getItem('gnr_theme') || 'midnight';
-const metaThemeColorEl = document.getElementById('metaThemeColor');
+let currentTheme = 'midnight';
+try {
+  currentTheme = localStorage.getItem('gnr_theme') || 'midnight';
+} catch (e) {}
+
+// Auto-inject theme selector bar into synthPanel if missing in index.html
+function ensureThemeBarExists() {
+  if (!document.getElementById('themeSelector') && synthPanel) {
+    const headerEl = synthPanel.querySelector('.header');
+    const bar = document.createElement('div');
+    bar.className = 'theme-bar';
+    bar.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:7px;padding:4px 6px;background:rgba(255,255,255,0.035);border:1px solid var(--border);border-radius:9px;';
+    bar.innerHTML = `
+      <span class="theme-label" style="font-size:0.58rem;font-weight:700;text-transform:uppercase;color:var(--text-muted);">🎨 Theme</span>
+      <div class="theme-pills" id="themeSelector" style="display:flex;gap:4px;overflow-x:auto;">
+        <button type="button" class="theme-pill" data-theme="midnight">🌙 Night</button>
+        <button type="button" class="theme-pill capri-pill" data-theme="capri">👾 Capri</button>
+        <button type="button" class="theme-pill" data-theme="oled">🩸 OLED</button>
+        <button type="button" class="theme-pill" data-theme="canopy">🌿 Forest</button>
+        <button type="button" class="theme-pill" data-theme="sand">🏜️ Amber</button>
+      </div>
+    `;
+    if (headerEl && headerEl.nextSibling) {
+      synthPanel.insertBefore(bar, headerEl.nextSibling);
+    } else {
+      synthPanel.prepend(bar);
+    }
+  }
+}
 
 function applyTheme(themeKey) {
   if (!THEME_CONFIGS[themeKey]) themeKey = 'midnight';
   currentTheme = themeKey;
-  document.documentElement.setAttribute('data-theme', themeKey);
-  localStorage.setItem('gnr_theme', themeKey);
+  const cfg = THEME_CONFIGS[themeKey];
 
-  if (metaThemeColorEl) {
-    metaThemeColorEl.setAttribute('content', THEME_CONFIGS[themeKey].metaColor);
+  document.documentElement.setAttribute('data-theme', themeKey);
+  if (document.body) {
+    document.body.setAttribute('data-theme', themeKey);
+    document.body.style.backgroundColor = cfg.cssVars['--bg-dark'];
+  }
+
+  // Apply CSS custom properties directly onto :root so it works even with cached style.css
+  Object.entries(cfg.cssVars).forEach(([prop, val]) => {
+    document.documentElement.style.setProperty(prop, val);
+  });
+
+  try {
+    localStorage.setItem('gnr_theme', themeKey);
+  } catch (e) {}
+
+  const metaEl = document.getElementById('metaThemeColor') || document.querySelector('meta[name="theme-color"]');
+  if (metaEl) {
+    metaEl.setAttribute('content', cfg.metaColor);
   }
 
   document.querySelectorAll('.theme-pill').forEach(btn => {
-    btn.classList.toggle('active', btn.dataset.theme === themeKey);
+    const isSelected = btn.getAttribute('data-theme') === themeKey;
+    btn.classList.toggle('active', isSelected);
+    btn.style.borderColor = isSelected ? cfg.cssVars['--accent'] : 'var(--border)';
+    btn.style.color = isSelected ? cfg.cssVars['--accent'] : 'var(--text-muted)';
+    btn.style.background = isSelected ? cfg.cssVars['--accent-glow'] : 'rgba(255,255,255,0.04)';
   });
 }
 
-document.querySelectorAll('.theme-pill').forEach(btn => {
-  btn.addEventListener('click', () => {
+ensureThemeBarExists();
+
+document.addEventListener('click', (e) => {
+  const pill = e.target.closest('.theme-pill');
+  if (!pill) return;
+  const selected = pill.getAttribute('data-theme');
+  if (selected) {
     triggerHaptic([35]);
-    applyTheme(btn.dataset.theme);
-  });
+    applyTheme(selected);
+  }
 });
 
 applyTheme(currentTheme);
 
+// Single Unified Canvas Rain Visualizer
 const canvas = document.getElementById('rainCanvas');
 const ctx = canvas.getContext('2d');
 let drops = [];
@@ -1560,7 +1600,7 @@ function animateNightRain() {
 }
 animateNightRain();
 
-// --- 15. PWA SERVICE WORKER & ONE-TAP APP INSTALLER ---
+// --- 14. PWA SERVICE WORKER & ONE-TAP APP INSTALLER ---
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('./sw.js').catch(() => {});
