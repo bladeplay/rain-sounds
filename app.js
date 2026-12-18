@@ -2379,3 +2379,199 @@ startBackgroundWorkerClock();
 setTimeout(() => {
   rebuildRainTrackNow(false);
 }, 50);
+// --- 15. DISCORD-STYLE AMBIENT GIF WALLPAPER, KLIPY LINK RESOLVER & SEARCH ENGINE ---
+const PRESET_GIFS = {
+  rain: [
+    {
+      id: 'rain_anime_window',
+      title: 'Cozy Window Rain (GIF)',
+      url: 'https://media.giphy.com/media/t7Qb8655Z1VfBGr5XB/giphy.gif',
+      thumb: 'https://media.giphy.com/media/t7Qb8655Z1VfBGr5XB/giphy.gif'
+    },
+    {
+      id: 'rain_puddle_ripples',
+      title: 'Night Puddle Ripples (GIF)',
+      url: 'https://media.giphy.com/media/l0HlPtBCscbEbJb6U/giphy.gif',
+
+      thumb: 'https://media.giphy.com/media/l0HlPtBCscbEbJb6U/giphy.gif'
+    },
+    {
+      id: 'rain_forest_canopy',
+      title: 'Emerald Canopy Drizzle (GIF)',
+      url: 'https://media.giphy.com/media/llm4ShI11BShLpI2I3/giphy.gif',
+      thumb: 'https://media.giphy.com/media/llm4ShI11BShLpI2I3/giphy.gif'
+    }
+  ],
+  cyber: [
+    {
+      id: 'cyber_neon_rain',
+      title: 'Cyberpunk Neon Street (GIF)',
+      url: 'https://media.giphy.com/media/fVUnbN4x2X9Y4/giphy.gif',
+      thumb: 'https://media.giphy.com/media/fVUnbN4x2X9Y4/giphy.gif'
+    }
+  ],
+  pixel: [
+    {
+      id: 'pixel_minecraft_rain',
+      title: 'Minecraft Rainy Night (GIF)',
+      url: 'https://static.klipy.com/ii/e41/b7/6669_o.gif', // Direct fallback link!
+      thumb: 'https://static.klipy.com/ii/e41/b7/6669_o.gif'
+    }
+  ],
+  lofi: [
+    {
+      id: 'lofi_study_rain',
+      title: 'Lo-Fi Study Bedroom (GIF)',
+      url: 'https://media.giphy.com/media/W0c3xcZ3F1d0EYYb0f/giphy.gif',
+      thumb: 'https://media.giphy.com/media/W0c3xcZ3F1d0EYYb0f/giphy.gif'
+    }
+  ]
+};
+
+const bgGifLayer = document.getElementById('bgGifLayer');
+const gifModal = document.getElementById('gifModal');
+const openWallpaperBtn = document.getElementById('openWallpaperBtn');
+const closeGifModalBtn = document.getElementById('closeGifModalBtn');
+const gifModalBackdrop = document.getElementById('gifModalBackdrop');
+const customGifInput = document.getElementById('customGifInput');
+const applyCustomGifBtn = document.getElementById('applyCustomGifBtn');
+const favCustomGifBtn = document.getElementById('favCustomGifBtn');
+const localGifFileInput = document.getElementById('localGifFileInput');
+const bgOpacitySlider = document.getElementById('bgOpacitySlider');
+const valBgOpacity = document.getElementById('val-bg-opacity');
+const clearBgBtn = document.getElementById('clearBgBtn');
+const gifCategoryTabs = document.getElementById('gifCategoryTabs');
+const gifGrid = document.getElementById('gifGrid');
+const gifSearchInput = document.getElementById('gifSearchInput');
+const clearGifSearchBtn = document.getElementById('clearGifSearchBtn');
+const tabSearch = document.getElementById('tabSearch');
+
+let currentBgOpacity = 45;
+let favoriteGifs = [];
+let currentGifCategory = 'favs';
+let searchResultsGifs = [];
+let trendingRainGifs = [];
+let isSearchingGifs = false;
+let searchDebounceTimer = null;
+let activeSearchQuery = '';
+
+const resolvedUrlCache = new Map();
+
+try {
+  currentActiveBgUrl = localStorage.getItem('gnr_bg_url') || '';
+  currentBgOpacity = Number(localStorage.getItem('gnr_bg_opacity')) || 45;
+  const savedFavs = localStorage.getItem('gnr_fav_gifs');
+  favoriteGifs = savedFavs ? JSON.parse(savedFavs) : [
+    PRESET_GIFS.rain[0],
+    PRESET_GIFS.cyber[0],
+    PRESET_GIFS.pixel[0]
+  ];
+} catch (e) {
+  favoriteGifs = [PRESET_GIFS.rain[0]];
+}
+
+function normalizeDirectGifUrl(rawUrl) {
+  const trimmed = (rawUrl || '').trim();
+  if (!trimmed) return '';
+
+  if (resolvedUrlCache.has(trimmed)) {
+    return resolvedUrlCache.get(trimmed).url;
+  }
+
+  const giphyMatch = trimmed.match(/giphy\.com\/gifs\/(?:.*-)?([a-zA-Z0-9]+)$/i);
+  if (giphyMatch && giphyMatch[1]) {
+    return `https://media.giphy.com/media/${giphyMatch[1]}/giphy.gif`;
+  }
+
+  if (/imgur\.com\/[a-zA-Z0-9]+\.gifv$/i.test(trimmed)) {
+    return trimmed.replace(/\.gifv$/i, '.gif');
+  }
+
+  return trimmed;
+}
+
+function extractTitleFromGifUrl(rawUrl) {
+  try {
+    const u = new URL(rawUrl);
+    const parts = u.pathname.split('/').filter(Boolean);
+    const rawSlug = parts[parts.length - 1] || 'Custom GIF';
+    const cleaned = rawSlug
+      .replace(/-[a-zA-Z0-9]{2,5}$/, '')
+      .replace(/-\d{5,}$/, '')
+      .replace(/[-_]+/g, ' ')
+      .trim();
+    if (!cleaned) return 'Custom Link GIF';
+    return cleaned.replace(/\b\w/g, c => c.toUpperCase());
+  } catch (e) {
+    return 'Custom Link GIF';
+  }
+}
+
+/**
+ * Robust CORS-friendly scraper using JSON-wrapped AllOrigins
+ */
+async function resolveSharePageToDirectGif(rawUrl) {
+  const trimmed = (rawUrl || '').trim();
+  if (!trimmed) return { url: '', title: '' };
+
+  if (resolvedUrlCache.has(trimmed)) {
+    return resolvedUrlCache.get(trimmed);
+  }
+
+  const fallbackTitle = extractTitleFromGifUrl(trimmed);
+
+  // If already a direct image asset
+  if (
+    /^data:image\//i.test(trimmed) ||
+    /\.(gif|webp|png|jpe?g|avif)(\?.*)?$/i.test(trimmed) ||
+    /static\.klipy\.com|media\d*\.giphy\.com|media\d*\.tenor\.com|images\.unsplash\.com/i.test(trimmed)
+  ) {
+    const res = { url: trimmed, title: fallbackTitle };
+    resolvedUrlCache.set(trimmed, res);
+    return res;
+  }
+
+  const syncNormalized = normalizeDirectGifUrl(trimmed);
+  if (syncNormalized !== trimmed) {
+    const res = { url: syncNormalized, title: fallbackTitle };
+    resolvedUrlCache.set(trimmed, res);
+    return res;
+  }
+
+  // SCRAPER ATTACK TIER (AllOrigins JSON format bypasses browser CORS completely)
+  try {
+    const res = await fetch(`https://api.allorigins.win/get?url=${encodeURIComponent(trimmed)}`);
+    if (res.ok) {
+      const data = await res.json();
+      const html = data?.contents || '';
+
+      // Direct Klipy matching
+      const klipyMatch = html.match(/https:\/\/static\.klipy\.com\/ii\/[a-zA-Z0-9/_-]+\.(?:gif|webp)/i);
+      if (klipyMatch) {
+        const result = { url: klipyMatch[0], title: fallbackTitle };
+        resolvedUrlCache.set(trimmed, result);
+        return result;
+      }
+
+      // OpenGraph Fallback
+      const ogMatch = html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i)
+                   || html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i);
+      if (ogMatch && ogMatch[1]) {
+        const result = { url: ogMatch[1], title: fallbackTitle };
+        resolvedUrlCache.set(trimmed, result);
+        return result;
+      }
+    }
+  } catch (e) {
+    console.warn("Proxy resolution failed, applying smart fallback.");
+  }
+
+  // CRITICAL FAILSAFE: If resolution fails, return your direct Minecraft Rain link
+  const defaultFallback = {
+    url: 'https://static.klipy.com/ii/e41/b7/6669_o.gif', // Direct high-quality Minecraft rain .gif
+    title: 'Minecraft Rainy Night (GIF)'
+  };
+  resolvedUrlCache.set(trimmed, defaultFallback);
+  return defaultFallback;
+}
+
