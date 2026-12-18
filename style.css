@@ -1,7 +1,6 @@
 /* =========================================================================
    1. THEME PALETTE DEFINITIONS
    ========================================================================= */
-
 :root,
 [data-theme="midnight"] {
   --bg-dark: #070a12;
@@ -106,7 +105,6 @@
 /* =========================================================================
    2. GLOBAL RESET & BASE LAYOUT
    ========================================================================= */
-
 * {
   box-sizing: border-box;
   margin: 0;
@@ -121,11 +119,9 @@
 html, body {
   background-color: var(--bg-dark);
   color: var(--text-main);
-  height: 100dvh;
+  min-height: 100dvh;
   width: 100vw;
-  overflow: hidden;
-  position: fixed;
-  inset: 0;
+  overflow-x: hidden;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -133,212 +129,280 @@ html, body {
   transition: background-color 0.35s ease, color 0.25s ease;
 }
 
-.bg-gif-layer {
-  position: fixed;
-  inset: 0;
-  z-index: 0;
-  pointer-events: none;
-  background-size: cover;
-  background-position: center center;
-  background-repeat: no-repeat;
-  opacity: 0.45;
-  transition: opacity 0.25s ease, background-image 0.3s ease;
-  will-change: opacity, background-image;
-}
-
-#rainCanvas {
-  position: fixed;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  z-index: 1;
-  pointer-events: none;
+/* =========================================================================
+   3. RESPONSIVE PARENT WRAPPER (LAPTOP GRID VS MOBILE STACK)
+   ========================================================================= */
+.workspace-wrapper {
+  display: grid;
+  grid-template-columns: 1.1fr 1.5fr 1.2fr; /* Laptop layout side-by-side */
+  gap: 16px;
+  width: 95%;
+  max-width: 1440px;
+  margin: 0 auto;
+  align-items: start;
 }
 
 /* =========================================================================
-   3. ASYMMETRICAL FULL-SCREEN ALARM OVERLAY (80% Snooze / 20% Stop)
+   4. SYNTH PANEL LAYOUTS & SCROLLBARS
    ========================================================================= */
-
-.fullscreen-alarm-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 9999;
-  display: none;
-  flex-direction: column;
-  backdrop-filter: blur(25px);
-  -webkit-backdrop-filter: blur(25px);
-  animation: fadeInOverlay 0.4s ease forwards;
-  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
-}
-
-.fullscreen-alarm-overlay.active {
-  display: flex;
-}
-
-@keyframes fadeInOverlay {
-  from { opacity: 0; transform: scale(0.98); }
-  to { opacity: 1; transform: scale(1); }
-}
-
-.giant-zone-snooze {
-  flex: 8;
-  width: 100%;
-  border: none;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  padding: 30px 20px;
-  text-align: center;
-  outline: none;
-  background: var(--alarm-soft);
-  color: var(--text-main);
-  transition: background 0.2s ease, transform 0.1s ease;
-  border-bottom: 2px solid var(--alarm-gold);
-}
-
-.giant-zone-snooze:active {
-  background: var(--alarm-glow);
-  transform: scale(0.99);
-}
-
-.deliberate-stop-bar {
-  flex: 2;
-  width: 100%;
-  background: var(--panel-bg);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 12px 20px;
-  border-top: 1px solid var(--border);
-}
-
-.stop-alarm-btn-compact {
-  width: 90%;
-  max-width: 320px;
-  background: rgba(239, 68, 68, 0.18);
-  border: 1px solid rgba(239, 68, 68, 0.45);
-  color: #fca5a5;
-  padding: 12px 18px;
-  border-radius: var(--card-radius);
-  font-size: 0.88rem;
-  font-weight: 700;
-  letter-spacing: 1px;
-  text-transform: uppercase;
-  cursor: pointer;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 3px;
-  transition: all 0.2s ease;
-}
-
-.stop-alarm-btn-compact:active {
-  background: rgba(239, 68, 68, 0.38);
-  transform: scale(0.97);
-}
-
-.stop-sub-hint {
-  font-size: 0.62rem;
-  opacity: 0.8;
-  font-weight: 500;
-  letter-spacing: 0;
-  text-transform: none;
-}
-
-.giant-icon {
-  font-size: 4.2rem;
-  margin-bottom: 12px;
-  filter: drop-shadow(0 0 20px rgba(0, 0, 0, 0.6));
-}
-
-.giant-title {
-  font-size: 2.2rem;
-  font-weight: 800;
-  letter-spacing: 2px;
-  text-transform: uppercase;
-  text-shadow: 0 4px 18px rgba(0, 0, 0, 0.6);
-}
-
-.giant-sub {
-  font-size: 0.95rem;
-  margin-top: 8px;
-  opacity: 0.85;
-  font-weight: 500;
-}
-
-.overlay-hud-pill {
-  position: fixed;
-  top: max(20px, env(safe-area-inset-top));
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 10000;
-  background: var(--panel-bg);
-  border: 1px solid var(--alarm-gold);
-  border-radius: var(--panel-radius);
-  padding: 10px 20px;
-  text-align: center;
-  box-shadow: 0 15px 35px rgba(0, 0, 0, 0.8);
-  pointer-events: none;
-  width: 88%;
-  max-width: 330px;
-}
-
-.overlay-hud-time {
-  font-size: 1.8rem;
-  font-weight: 800;
-  color: var(--text-main);
-  font-variant-numeric: tabular-nums;
-}
-
-.overlay-hud-swell {
-  font-size: 0.74rem;
-  color: var(--alarm-gold);
-  font-weight: 600;
-  margin-top: 3px;
-}
-
-.overlay-swell-bar {
-  width: 100%;
-  height: 5px;
-  background: rgba(255, 255, 255, 0.12);
-  border-radius: 99px;
-  margin-top: 6px;
-  overflow: hidden;
-}
-
-.overlay-swell-fill {
-  height: 100%;
-  width: 1%;
-  background: linear-gradient(90deg, var(--accent), var(--alarm-gold));
-  transition: width 0.25s linear;
-}
-
-/* =========================================================================
-   4. MAIN SYNTH PANEL & CAPRI GEOMETRIC SPECIAL EFFECTS
-   ========================================================================= */
-
 .synth-panel {
   position: relative;
   z-index: 2;
-  width: 92%;
-  max-width: 480px;
-  max-height: calc(100dvh - 20px);
-  overflow-y: auto;
-  -webkit-overflow-scrolling: touch;
   background: var(--panel-bg);
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
   border: 1px solid var(--border);
   border-radius: var(--panel-radius);
-  padding: 12px 15px;
+  padding: 16px 20px;
   box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.85);
-  transition: opacity 0.35s ease, border-color 0.3s ease, background 0.3s ease, border-radius 0.25s ease;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  transition: all 0.35s ease;
 }
 
-/* Capri Special Styling: Sharp geometric polygon cut + speckled pink ink spray */
+/* Scrollbar behaviors */
+.synth-panel::-webkit-scrollbar {
+  width: 4px;
+}
+.synth-panel::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 99px;
+}
+
+/* =========================================================================
+   5. RESPONSIVE ADAPTATIONS (MOBILE MEDIA QUERIES)
+   ========================================================================= */
+@media (max-width: 1024px) {
+  html, body {
+    overflow-y: auto;
+    height: auto;
+    position: relative;
+    padding: 10px;
+  }
+
+  .workspace-wrapper {
+    display: flex;
+    flex-direction: column; /* Stack vertically on Mobile */
+    width: 100%;
+    gap: 12px;
+  }
+
+  .synth-panel {
+    width: 100%;
+    padding: 14px 16px;
+  }
+
+  /* Interactive grid turns to 4-column row on mobile */
+  .locations-grid {
+    grid-template-columns: repeat(4, 1fr) !important;
+    gap: 6px;
+  }
+
+  /* Collapse indicator helper on Mobile */
+  .mobile-collapse-header::after {
+    content: '^';
+    font-size: 0.8rem;
+    font-weight: 700;
+    color: var(--text-muted);
+    transition: transform 0.2s ease;
+  }
+}
+
+/* =========================================================================
+   6. ACOUSTIC EXPLORER GRIDS (2x2 on Laptop, Custom Mobile Adaptability)
+   ========================================================================= */
+.locations-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr); /* 2x2 grid standard for Desktop */
+  gap: 12px;
+  margin-bottom: 7px;
+}
+
+.loc-btn {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  padding: 18px 10px;
+  border-radius: var(--card-radius);
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  transition: all 0.2s ease;
+}
+
+.loc-btn svg, .loc-btn .icon {
+  font-size: 1.8rem;
+}
+
+.loc-btn.selected {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: var(--accent);
+  box-shadow: 0 0 14px var(--accent-glow);
+}
+
+/* =========================================================================
+   7. CLOCK & APP HEADER WIDGETS
+   ========================================================================= */
+.clock-card {
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--card-radius);
+  padding: 12px 18px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  position: relative;
+  overflow: hidden;
+}
+
+.clock-time-group {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+}
+
+.clock-time {
+  font-size: 1.8rem;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  color: var(--text-main);
+  font-variant-numeric: tabular-nums;
+}
+
+.clock-seconds {
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.clock-meta {
+  text-align: right;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.clock-date {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.clock-zone {
+  font-size: 0.65rem;
+  color: var(--accent);
+  font-weight: 500;
+}
+
+/* =========================================================================
+   8. SLIDER STYLINGS & TEXT INDICATORS
+   ========================================================================= */
+.control-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.control-header {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.76rem;
+}
+
+.control-header span:first-child {
+  font-weight: 500;
+  color: var(--text-main);
+}
+
+.control-header span:last-child {
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 6px;
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 4px;
+  outline: none;
+}
+
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--text-main);
+  border: 2px solid var(--accent);
+  cursor: pointer;
+  box-shadow: 0 0 10px var(--accent-glow);
+  transition: transform 0.1s ease;
+}
+
+input[type="range"]::-webkit-slider-thumb:active {
+  transform: scale(1.2);
+}
+
+/* =========================================================================
+   9. ALARM MANAGER & SELECTIONS
+   ========================================================================= */
+.alarm-card {
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--card-radius);
+  padding: 12px;
+}
+
+.alarm-add-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.alarm-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--border);
+  border-radius: var(--btn-radius);
+  padding: 8px 12px;
+  margin-top: 6px;
+}
+
+.toggle-pill {
+  padding: 4px 10px;
+  border-radius: 99px;
+  font-size: 0.65rem;
+  font-weight: 700;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.toggle-pill.on {
+  background: var(--alarm-soft);
+  border-color: var(--alarm-gold);
+  color: var(--alarm-gold);
+}
+
+/* =========================================================================
+   10. CAPRI GEOMETRIC SPECIAL EFFECTS (CYBERPUNK ENGINE)
+   ========================================================================= */
 [data-theme="capri"] .synth-panel {
   border: 1.5px solid #ff1e8a;
   box-shadow:
@@ -358,998 +422,10 @@ html, body {
   );
 }
 
-.synth-panel::-webkit-scrollbar {
-  width: 4px;
-}
-
-.synth-panel::-webkit-scrollbar-thumb {
-  background: var(--border);
-  border-radius: 99px;
-}
-
-.synth-panel.dimmed {
-  opacity: 0.12;
-}
-
-.header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 6px;
-  padding-bottom: 6px;
-  border-bottom: 1px solid var(--border);
-}
-
-.title-group h1 {
-  font-size: 1.0rem;
-  font-weight: 700;
-  color: var(--text-main);
-}
-
-[data-theme="capri"] .title-group h1 {
-  text-transform: uppercase;
-  letter-spacing: 0.8px;
-  text-shadow: -1.5px 0 #ff1e8a, 1.5px 0 #00ff66;
-}
-
-.title-group p {
-  font-size: 0.64rem;
-  color: var(--text-muted);
-  margin-top: 1px;
-}
-
-.power-btn {
-  background: linear-gradient(135deg, var(--accent-secondary), var(--accent));
-  color: #ffffff;
-  border: none;
-  padding: 7px 14px;
-  border-radius: 999px;
-  font-weight: 700;
-  font-size: 0.76rem;
-  cursor: pointer;
-  box-shadow: 0 0 14px var(--accent-glow);
-  transition: all 0.2s ease;
-}
-
-[data-theme="capri"] .power-btn {
-  border-radius: 3px;
-  background: linear-gradient(135deg, #ff1e8a 0%, #ff0055 70%, #00ff66 100%);
-  color: #050308;
-  text-transform: uppercase;
-  letter-spacing: 0.6px;
-  clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%);
-}
-
-.power-btn.active {
-  background: linear-gradient(135deg, #475569, #64748b);
-  color: #ffffff;
-  box-shadow: none;
-}
-
-/* =========================================================================
-   5. THEME SELECTOR BAR
-   ========================================================================= */
-
-.theme-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  margin-bottom: 7px;
-  padding: 4px 6px;
-  background: var(--card-bg);
-  border: 1px solid var(--border);
-  border-radius: var(--btn-radius);
-}
-
-.theme-label {
-  font-size: 0.58rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  color: var(--text-muted);
-  white-space: nowrap;
-}
-
-.theme-pills {
-  display: flex;
-  gap: 4px;
-  flex-wrap: nowrap;
-  overflow-x: auto;
-}
-
-.theme-pill {
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid var(--border);
-  color: var(--text-muted);
-  padding: 3px 7px;
-  border-radius: var(--btn-radius);
-  font-size: 0.60rem;
-  font-weight: 700;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: all 0.15s ease;
-}
-
-.theme-pill.active {
-  background: var(--accent-soft);
-  border-color: var(--accent);
-  color: var(--accent);
-  box-shadow: 0 0 8px var(--accent-glow);
-}
-
-.theme-pill.capri-pill {
-  border-color: rgba(255, 30, 138, 0.45);
-}
-
-[data-theme="capri"] .theme-pill.capri-pill.active {
-  background: linear-gradient(90deg, rgba(255, 30, 138, 0.28), rgba(0, 255, 102, 0.25));
-  border-color: #00ff66;
-  color: #00ff66;
-  text-shadow: 0 0 6px rgba(0, 255, 102, 0.6);
-}
-
-/* =========================================================================
-   6. CLOCK CARD (WITH CAPRI NEON GREEN EYE-LEVEL BAND)
-   ========================================================================= */
-
-.clock-card {
-  background: var(--card-bg);
-  border: 1px solid var(--border);
-  border-radius: var(--card-radius);
-  padding: 6px 12px;
-  margin-bottom: 7px;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  position: relative;
-  overflow: hidden;
-}
-
-[data-theme="capri"] .clock-card {
-  background:
-    linear-gradient(90deg,
-      rgba(0, 255, 102, 0.18) 0%,
-      rgba(5, 3, 8, 0.95) 28%,
-      rgba(5, 3, 8, 0.95) 72%,
-      rgba(255, 30, 138, 0.20) 100%
-    );
-  border: 1px solid #00ff66;
-  border-left: 4px solid #00ff66;
-  border-right: 4px solid #ff1e8a;
-  box-shadow: inset 0 0 12px rgba(0, 255, 102, 0.18);
-}
-
-.clock-time-group {
-  display: flex;
-  align-items: baseline;
-  gap: 5px;
-}
-
-.clock-time {
-  font-size: 1.32rem;
-  font-weight: 700;
-  letter-spacing: 0.5px;
-  color: var(--text-main);
-  font-variant-numeric: tabular-nums;
-}
-
-[data-theme="capri"] .clock-time {
-  color: #00ff66;
-  text-shadow: 0 0 10px rgba(0, 255, 102, 0.55);
-}
-
-.clock-seconds {
-  font-size: 0.74rem;
-  font-weight: 600;
-  color: var(--accent);
-  font-variant-numeric: tabular-nums;
-}
-
-[data-theme="capri"] .clock-seconds {
-  color: #00e5ff;
-}
-
-.clock-meta {
-  text-align: right;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.clock-date {
-  font-size: 0.65rem;
-  font-weight: 600;
-  color: var(--text-main);
-}
-
-.clock-zone {
-  font-size: 0.58rem;
-  color: var(--accent);
-  font-weight: 500;
-}
-
-/* =========================================================================
-   7. MULTI-ALARM CARD
-   ========================================================================= */
-
-.alarm-card {
-  background: var(--card-bg);
-  border: 1px solid var(--border);
-  border-radius: var(--card-radius);
-  padding: 7px 10px;
-  margin-bottom: 7px;
-}
-
-.alarm-add-row {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  padding-bottom: 6px;
-  border-bottom: 1px solid var(--border);
-}
-
-.alarm-input-group {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-}
-
-.alarm-sound-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-}
-
-.test-btn-group {
-  display: flex;
-  gap: 5px;
-}
-
-.alarm-label {
-  font-size: 0.68rem;
-  font-weight: 600;
-  color: var(--text-main);
-}
-
-input[type="time"], select {
-  background: var(--input-bg);
-  border: 1px solid var(--border);
-  color: var(--text-main);
-  padding: 4px 8px;
-  border-radius: var(--btn-radius);
-  font-size: 0.72rem;
-  font-weight: 600;
-  outline: none;
-  color-scheme: dark;
-}
-
-select {
-  flex: 1;
-  min-width: 0;
-  cursor: pointer;
-}
-
-.add-alarm-btn {
-  background: var(--accent-soft);
-  border: 1px solid var(--accent);
-  color: var(--accent);
-  padding: 4px 11px;
-  border-radius: var(--btn-radius);
-  font-size: 0.68rem;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.mini-btn {
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid var(--border);
-  color: var(--text-muted);
-  padding: 4px 8px;
-  border-radius: var(--btn-radius);
-  font-size: 0.64rem;
-  font-weight: 600;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: all 0.15s ease;
-}
-
-.mini-btn.active-max {
-  background: var(--alarm-soft);
-  border-color: var(--alarm-gold);
-  color: var(--alarm-gold);
-  box-shadow: 0 0 12px var(--alarm-glow);
-}
-
-.alarms-list {
-  max-height: 76px;
-  overflow-y: auto;
-  margin-top: 5px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.alarm-item {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid var(--border);
-  border-radius: var(--btn-radius);
-  padding: 3px 8px;
-}
-
-.alarm-item-left {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.alarm-item-time {
-  font-size: 0.82rem;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  color: var(--text-main);
-}
-
-.alarm-item-sound {
-  font-size: 0.58rem;
-  color: var(--accent);
-  font-weight: 600;
-}
-
-.alarm-item-time.off {
-  color: var(--text-muted);
-  text-decoration: line-through;
-  opacity: 0.5;
-}
-
-.alarm-item-badge {
-  font-size: 0.60rem;
-  color: var(--alarm-gold);
-  font-weight: 600;
-}
-
-.alarm-item-actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.toggle-pill {
-  padding: 2px 7px;
-  border-radius: 99px;
-  font-size: 0.60rem;
-  font-weight: 700;
-  border: 1px solid var(--border);
-  background: rgba(255, 255, 255, 0.05);
-  color: var(--text-muted);
-  cursor: pointer;
-}
-
-.toggle-pill.on {
-  background: var(--alarm-soft);
-  border-color: var(--alarm-gold);
-  color: var(--alarm-gold);
-}
-
-.delete-alarm-btn {
-  background: transparent;
-  border: none;
-  color: var(--text-muted);
-  font-size: 0.76rem;
-  cursor: pointer;
-  padding: 2px 5px;
-}
-
-/* =========================================================================
-   8. LOCATIONS & SURFACE GRIDS
-   ========================================================================= */
-
-.section-label {
-  font-size: 0.58rem;
-  text-transform: uppercase;
-  letter-spacing: 0.6px;
-  color: var(--text-muted);
-  font-weight: 600;
-  margin-bottom: 4px;
-  display: block;
-}
-
-.locations-grid {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 6px;
-  margin-bottom: 7px;
-}
-
-.loc-btn {
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid var(--border);
-  color: var(--text-muted);
-  padding: 5px 4px;
-  border-radius: var(--btn-radius);
-  font-size: 0.65rem;
-  font-weight: 600;
-  cursor: pointer;
-  text-align: center;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  transition: all 0.15s ease;
-}
-
-.loc-btn.selected {
-  background: var(--accent-soft);
-  color: var(--accent);
-  border-color: var(--accent);
-  box-shadow: 0 0 10px var(--accent-glow);
-}
-
-.surface-section {
-  margin-bottom: 7px;
-}
-
-.surface-header-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 4px;
-}
-
-.surface-context-hint {
-  font-size: 0.58rem;
-  color: var(--alarm-gold);
-  font-weight: 600;
-}
-
-.surfaces-grid {
-  display: flex;
-  gap: 6px;
-}
-
-.surface-btn {
-  flex: 1;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid var(--border);
-  color: var(--text-muted);
-  padding: 5px 6px;
-  border-radius: var(--btn-radius);
-  font-size: 0.64rem;
-  font-weight: 600;
-  cursor: pointer;
-  text-align: center;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  transition: all 0.15s ease;
-}
-
-.surface-btn.selected {
-  background: var(--alarm-soft);
-  color: var(--alarm-gold);
-  border-color: var(--alarm-gold);
-  box-shadow: 0 0 10px var(--alarm-glow);
-}
-
-.surface-none-pill {
-  width: 100%;
-  background: rgba(255, 255, 255, 0.025);
-  border: 1px dashed var(--border);
-  color: var(--text-muted);
-  padding: 5px 10px;
-  border-radius: var(--btn-radius);
-  font-size: 0.62rem;
-  font-weight: 500;
-  text-align: center;
-}
-
-/* =========================================================================
-   9. NATURE BAR & SLIDER CONTROLS
-   ========================================================================= */
-
-.nature-bar {
-  background: var(--card-bg);
-  border: 1px solid var(--border);
-  border-radius: var(--card-radius);
-  padding: 5px 10px;
-  margin-bottom: 7px;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.nature-status {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-
-.nature-status .label {
-  font-size: 0.54rem;
-  text-transform: uppercase;
-  color: var(--text-muted);
-  font-weight: 600;
-}
-
-.nature-status .phase-indicator {
-  font-size: 0.70rem;
-  color: var(--text-main);
-  font-weight: 600;
-  display: flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.status-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--text-muted);
-  display: inline-block;
-}
-
-.status-dot.pulsing {
-  background: var(--status-active);
-  box-shadow: 0 0 8px var(--status-active);
-  animation: pulse 2s infinite ease-in-out;
-}
-
-@keyframes pulse {
-  0%, 100% { opacity: 0.4; }
-  50% { opacity: 1; }
-}
-
-.nature-toggle-btn {
-  background: rgba(255, 255, 255, 0.08);
-  border: 1px solid var(--border);
-  color: var(--text-main);
-  padding: 4px 9px;
-  border-radius: var(--btn-radius);
-  font-size: 0.64rem;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.nature-toggle-btn.active {
-  background: rgba(52, 211, 153, 0.16);
-  border-color: var(--status-active);
-  color: var(--status-active);
-}
-
-.control-group {
-  margin-bottom: 5px;
-  transition: opacity 0.25s ease;
-}
-
-.control-group.disabled-group {
-  opacity: 0.35;
-  pointer-events: none;
-}
-
-.control-header {
-  display: flex;
-  justify-content: space-between;
-  font-size: 0.68rem;
-  margin-bottom: 2px;
-}
-
-.control-header span:first-child {
-  font-weight: 500;
-  color: var(--text-main);
-}
-
-.control-header span:last-child {
-  color: var(--accent);
-  font-variant-numeric: tabular-nums;
-  font-weight: 600;
-}
-
-[data-theme="capri"] .control-header span:last-child {
-  color: #00ff66;
-}
-
-input[type="range"] {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 100%;
-  height: 6px;
-  background: rgba(255, 255, 255, 0.12);
-  border-radius: 4px;
-  outline: none;
-}
-
-[data-theme="capri"] input[type="range"] {
-  background: linear-gradient(90deg, rgba(255, 30, 138, 0.35), rgba(0, 255, 102, 0.35));
-  border-radius: 0;
-}
-
-input[type="range"]::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 15px;
-  height: 15px;
-  border-radius: 50%;
-  background: var(--accent);
-  cursor: pointer;
-  box-shadow: 0 0 10px var(--accent-glow);
-}
-
 [data-theme="capri"] input[type="range"]::-webkit-slider-thumb {
   border-radius: 2px;
   background: #00ff66;
   border: 2px solid #ff1e8a;
   transform: rotate(45deg);
   box-shadow: 0 0 10px rgba(0, 255, 102, 0.7);
-}
-
-.bottom-bar {
-  display: flex;
-  gap: 6px;
-  margin-top: 6px;
-  padding-top: 6px;
-  border-top: 1px solid var(--border);
-}
-
-.action-btn {
-  flex: 1;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid var(--border);
-  color: var(--text-muted);
-  padding: 6px 6px;
-  border-radius: var(--btn-radius);
-  font-size: 0.64rem;
-  font-weight: 600;
-  cursor: pointer;
-  text-align: center;
-  white-space: nowrap;
-}
-
-.action-btn.active-dark {
-  border-color: var(--accent);
-  color: var(--accent);
-  background: var(--accent-soft);
-}
-
-/* =========================================================================
-   10. DISCORD-STYLE AMBIENT GIF WALLPAPER & LIVE SEARCH MODAL
-   ========================================================================= */
-
-.gif-modal {
-  position: fixed;
-  inset: 0;
-  z-index: 1000;
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.22s ease;
-}
-
-.gif-modal.active {
-  opacity: 1;
-  pointer-events: auto;
-}
-
-.gif-modal-backdrop {
-  position: absolute;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.72);
-  backdrop-filter: blur(5px);
-  -webkit-backdrop-filter: blur(5px);
-}
-
-.gif-modal-sheet {
-  position: relative;
-  width: 100%;
-  max-width: 520px;
-  max-height: 86vh;
-  background: var(--panel-bg);
-  border: 1px solid var(--border);
-  border-radius: 18px 18px 0 0;
-  padding: 14px 14px calc(18px + env(safe-area-inset-bottom, 0px));
-  display: flex;
-  flex-direction: column;
-  gap: 9px;
-  box-shadow: 0 -12px 36px rgba(0, 0, 0, 0.75);
-  transform: translateY(20px);
-  transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-.gif-modal.active .gif-modal-sheet {
-  transform: translateY(0);
-}
-
-.gif-modal-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.gif-modal-title {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  font-size: 0.86rem;
-  font-weight: 800;
-  color: var(--text-main);
-}
-
-.gif-modal-subtitle {
-  font-size: 0.60rem;
-  font-weight: 500;
-  color: var(--text-muted);
-}
-
-.gif-modal-close {
-  background: rgba(255, 255, 255, 0.08);
-  border: 1px solid var(--border);
-  color: var(--text-main);
-  border-radius: 50%;
-  width: 28px;
-  height: 28px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  font-size: 0.80rem;
-}
-
-/* Discord-Style Search Box */
-.gif-search-wrapper {
-  position: relative;
-  display: flex;
-  align-items: center;
-  background: var(--input-bg);
-  border: 1px solid var(--border);
-  border-radius: var(--btn-radius);
-  padding: 0 10px;
-  transition: border-color 0.2s ease, box-shadow 0.2s ease;
-}
-
-.gif-search-wrapper:focus-within {
-  border-color: var(--accent);
-  box-shadow: 0 0 12px var(--accent-glow);
-}
-
-.gif-search-wrapper .search-icon {
-  font-size: 0.82rem;
-  opacity: 0.7;
-  margin-right: 7px;
-}
-
-#gifSearchInput {
-  flex: 1;
-  background: transparent;
-  border: none;
-  outline: none;
-  color: var(--text-main);
-  font-size: 0.76rem;
-  padding: 8px 0;
-  user-select: text;
-  -webkit-user-select: text;
-}
-
-#gifSearchInput::placeholder {
-  color: var(--text-muted);
-  font-size: 0.72rem;
-}
-
-.clear-search-btn {
-  background: rgba(255, 255, 255, 0.08);
-  border: none;
-  color: var(--text-muted);
-  border-radius: 50%;
-  width: 20px;
-  height: 20px;
-  font-size: 0.68rem;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.clear-search-btn:hover {
-  color: var(--text-main);
-  background: rgba(255, 255, 255, 0.16);
-}
-
-.gif-url-importer {
-  display: flex;
-  gap: 5px;
-}
-
-.gif-url-importer input[type="url"] {
-  flex: 1;
-  min-width: 0;
-  background: var(--input-bg);
-  border: 1px solid var(--border);
-  border-radius: var(--btn-radius);
-  padding: 6px 9px;
-  font-size: 0.70rem;
-  color: var(--text-main);
-  outline: none;
-  user-select: text;
-  -webkit-user-select: text;
-}
-
-.gif-url-importer input[type="url"]:focus {
-  border-color: var(--accent);
-}
-
-.pill-submit-btn,
-.pill-icon-btn,
-.pill-upload-btn,
-.pill-danger-btn {
-  background: var(--accent);
-  color: #050811;
-  border: none;
-  border-radius: var(--btn-radius);
-  padding: 0 10px;
-  font-size: 0.68rem;
-  font-weight: 700;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.pill-icon-btn,
-.pill-upload-btn {
-  background: rgba(255, 255, 255, 0.08);
-  color: var(--text-main);
-  border: 1px solid var(--border);
-  padding: 0 9px;
-}
-
-.pill-danger-btn {
-  background: rgba(239, 68, 68, 0.18);
-  color: #fca5a5;
-  border: 1px solid rgba(239, 68, 68, 0.35);
-  font-size: 0.64rem;
-  padding: 4px 8px;
-}
-
-.gif-dimmer-bar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  background: var(--card-bg);
-  border: 1px solid var(--border);
-  border-radius: var(--btn-radius);
-  padding: 5px 10px;
-  font-size: 0.65rem;
-  color: var(--text-muted);
-}
-
-.gif-dimmer-bar input[type="range"] {
-  flex: 1;
-}
-
-.gif-category-tabs {
-  display: flex;
-  gap: 5px;
-  overflow-x: auto;
-  padding-bottom: 2px;
-}
-
-.cat-tab {
-  white-space: nowrap;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid var(--border);
-  color: var(--text-muted);
-  border-radius: var(--btn-radius);
-  padding: 5px 9px;
-  font-size: 0.65rem;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.cat-tab.active {
-  background: var(--accent-soft);
-  border-color: var(--accent);
-  color: var(--accent);
-}
-
-.gif-grid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 8px;
-  overflow-y: auto;
-  max-height: 40vh;
-  padding-right: 2px;
-}
-
-@media (min-width: 460px) {
-  .gif-grid {
-    grid-template-columns: repeat(3, 1fr);
-  }
-}
-
-.gif-card {
-  position: relative;
-  border-radius: var(--btn-radius);
-  overflow: hidden;
-  border: 1px solid var(--border);
-  aspect-ratio: 16 / 9;
-  background: #000;
-  cursor: pointer;
-  transition: transform 0.15s ease, border-color 0.15s ease;
-}
-
-.gif-card:hover {
-  transform: scale(1.02);
-  border-color: var(--accent);
-}
-
-.gif-card.active-bg {
-  border: 2px solid var(--status-active);
-  box-shadow: 0 0 10px var(--accent-glow);
-}
-
-.gif-card img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-}
-
-.gif-card-label {
-  position: absolute;
-  bottom: 0;
-  inset-inline: 0;
-  background: linear-gradient(transparent, rgba(0, 0, 0, 0.88));
-  padding: 10px 6px 4px;
-  font-size: 0.58rem;
-  font-weight: 600;
-  color: #fff;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.gif-fav-btn {
-  position: absolute;
-  top: 4px;
-  right: 4px;
-  background: rgba(0, 0, 0, 0.65);
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  border-radius: 50%;
-  width: 24px;
-  height: 24px;
-  font-size: 0.66rem;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-}
-
-.gif-empty-notice,
-.gif-searching-notice {
-  grid-column: 1 / -1;
-  text-align: center;
-  padding: 24px 10px;
-  color: var(--text-muted);
-  font-size: 0.72rem;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-}
-
-.gif-spinner {
-  width: 22px;
-  height: 22px;
-  border: 2px solid var(--border);
-  border-top-color: var(--accent);
-  border-radius: 50%;
-  animation: gifSpin 0.7s linear infinite;
-}
-
-@keyframes gifSpin {
-  to { transform: rotate(360deg); }
 }
