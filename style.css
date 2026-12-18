@@ -1,109 +1,35 @@
 /* =========================================================================
-   1. THEME PALETTE DEFINITIONS
+   1. GLOBAL SYSTEM VARIABLES (EXACT MATCH FOR THE SCI-FI RAIN HUD)
    ========================================================================= */
-:root,
-[data-theme="midnight"] {
-  --bg-dark: #070a12;
-  --panel-bg: rgba(14, 20, 34, 0.92);
-  --card-bg: rgba(255, 255, 255, 0.035);
-  --input-bg: rgba(15, 23, 42, 0.85);
-  --accent: #60a5fa;
-  --accent-secondary: #2563eb;
-  --accent-glow: rgba(96, 165, 250, 0.28);
-  --accent-soft: rgba(96, 165, 250, 0.18);
-  --text-main: #f8fafc;
+:root {
+  --bg-dark: #090e1a;                 /* Deep space-black slate background */
+  --panel-bg: rgba(18, 25, 41, 0.85); /* Highly translucent dark glass panels */
+  --panel-border: rgba(255, 255, 255, 0.08);
+  --card-bg: rgba(255, 255, 255, 0.03);
+  --card-border: rgba(255, 255, 255, 0.06);
+  --input-bg: rgba(11, 16, 28, 0.9);
+  
+  /* Brand Glow Accents (Pinkish Crimson) */
+  --accent-pink: #d11a5b;
+  --accent-pink-hover: #e11d48;
+  --accent-pink-glow: rgba(209, 26, 91, 0.35);
+  --accent-pink-soft: rgba(209, 26, 91, 0.15);
+  
+  /* Text Highlights */
+  --text-main: #f1f5f9;
   --text-muted: #94a3b8;
-  --border: rgba(148, 163, 184, 0.15);
-  --status-active: #34d399;
-  --alarm-gold: #fbbf24;
-  --alarm-glow: rgba(251, 191, 36, 0.35);
-  --alarm-soft: rgba(251, 191, 36, 0.20);
-  --panel-radius: 22px;
-  --card-radius: 14px;
-  --btn-radius: 9px;
-}
-
-/* 👾 CAPRI (CYBERPUNK: EDGERUNNERS SEASON 2 - PROJECT CAPRICORN ENGRAM) */
-[data-theme="capri"] {
-  --bg-dark: #050308;
-  --panel-bg: rgba(10, 6, 16, 0.94);
-  --card-bg: rgba(255, 30, 138, 0.045);
-  --input-bg: rgba(8, 5, 14, 0.95);
-  --accent: #ff1e8a;
-  --accent-secondary: #00e5ff;
-  --accent-glow: rgba(255, 30, 138, 0.42);
-  --accent-soft: rgba(255, 30, 138, 0.20);
-  --text-main: #ffffff;
-  --text-muted: #b39ddb;
-  --border: rgba(255, 30, 138, 0.32);
-  --status-active: #00ff66;
-  --alarm-gold: #00ff66;
-  --alarm-glow: rgba(0, 255, 102, 0.40);
-  --alarm-soft: rgba(0, 255, 102, 0.18);
-  --panel-radius: 6px;
-  --card-radius: 4px;
-  --btn-radius: 3px;
-}
-
-/* 🩸 TRUE OLED RED (ZERO BLUE LIGHT FOR DEEP SLEEP) */
-[data-theme="oled"] {
-  --bg-dark: #000000;
-  --panel-bg: rgba(6, 2, 2, 0.96);
-  --card-bg: rgba(239, 68, 68, 0.04);
-  --input-bg: rgba(12, 3, 3, 0.95);
-  --accent: #ef4444;
-  --accent-secondary: #991b1b;
-  --accent-glow: rgba(239, 68, 68, 0.28);
-  --accent-soft: rgba(239, 68, 68, 0.18);
-  --text-main: #fca5a5;
-  --text-muted: #7f1d1d;
-  --border: rgba(239, 68, 68, 0.22);
-  --status-active: #f97316;
-  --alarm-gold: #f97316;
-  --alarm-glow: rgba(249, 115, 22, 0.32);
-  --alarm-soft: rgba(249, 115, 22, 0.18);
-}
-
-/* 🌿 EMERALD CANOPY (BIOLUMINESCENT RAINFOREST) */
-[data-theme="canopy"] {
-  --bg-dark: #040d0a;
-  --panel-bg: rgba(8, 22, 17, 0.92);
-  --card-bg: rgba(16, 185, 129, 0.04);
-  --input-bg: rgba(6, 18, 14, 0.90);
-  --accent: #10b981;
-  --accent-secondary: #059669;
-  --accent-glow: rgba(16, 185, 129, 0.28);
-  --accent-soft: rgba(16, 185, 129, 0.18);
-  --text-main: #ecfdf5;
-  --text-muted: #6ee7b7;
-  --border: rgba(16, 185, 129, 0.20);
-  --status-active: #a3e635;
-  --alarm-gold: #a3e635;
-  --alarm-glow: rgba(163, 230, 53, 0.32);
-  --alarm-soft: rgba(163, 230, 53, 0.18);
-}
-
-/* 🏜️ WARM AMBER DUSK (COZY HEARTH & TIMBER) */
-[data-theme="sand"] {
-  --bg-dark: #0e0906;
-  --panel-bg: rgba(24, 16, 11, 0.92);
-  --card-bg: rgba(245, 158, 11, 0.04);
-  --input-bg: rgba(18, 12, 8, 0.90);
-  --accent: #f59e0b;
-  --accent-secondary: #d97706;
-  --accent-glow: rgba(245, 158, 11, 0.28);
-  --accent-soft: rgba(245, 158, 11, 0.18);
-  --text-main: #fef3c7;
-  --text-muted: #d97706;
-  --border: rgba(245, 158, 11, 0.20);
-  --status-active: #fb7185;
-  --alarm-gold: #fb7185;
-  --alarm-glow: rgba(251, 113, 133, 0.32);
-  --alarm-soft: rgba(251, 113, 133, 0.18);
+  --text-accent-green: #34d399;        /* Vibrant UI Green for percentages */
+  --status-active: #22c55e;
+  --border-glow-active: rgba(209, 26, 91, 0.4);
+  
+  /* Radii */
+  --panel-radius: 16px;
+  --card-radius: 12px;
+  --btn-radius: 8px;
 }
 
 /* =========================================================================
-   2. GLOBAL RESET & BASE LAYOUT
+   2. HIGH-LEVEL LAYOUT CONTAINERS (3-COLUMN FOR LAPTOP, STACKED FOR MOBILE)
    ========================================================================= */
 * {
   box-sizing: border-box;
@@ -112,320 +38,445 @@
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
   user-select: none;
   -webkit-user-select: none;
-  -webkit-tap-highlight-color: transparent;
-  touch-action: manipulation;
 }
 
-html, body {
+body {
   background-color: var(--bg-dark);
   color: var(--text-main);
-  min-height: 100dvh;
+  min-height: 100vh;
   width: 100vw;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   overflow-x: hidden;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
-  transition: background-color 0.35s ease, color 0.25s ease;
+  padding: 24px;
 }
 
-/* =========================================================================
-   3. RESPONSIVE PARENT WRAPPER (LAPTOP GRID VS MOBILE STACK)
-   ========================================================================= */
-.workspace-wrapper {
+/* Three-Column Workspace for Desktop/Laptop */
+.workspace-container {
   display: grid;
-  grid-template-columns: 1.1fr 1.5fr 1.2fr; /* Laptop layout side-by-side */
-  gap: 16px;
-  width: 95%;
-  max-width: 1440px;
+  grid-template-columns: 1fr 1.3fr 1fr;
+  gap: 20px;
+  width: 100%;
+  max-width: 1400px;
   margin: 0 auto;
-  align-items: start;
+  align-items: stretch;
 }
 
-/* =========================================================================
-   4. SYNTH PANEL LAYOUTS & SCROLLBARS
-   ========================================================================= */
+/* Reusable Glass Panel Class */
 .synth-panel {
-  position: relative;
-  z-index: 2;
   background: var(--panel-bg);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border: 1px solid var(--border);
+  backdrop-filter: blur(25px);
+  -webkit-backdrop-filter: blur(25px);
+  border: 1px solid var(--panel-border);
   border-radius: var(--panel-radius);
-  padding: 16px 20px;
-  box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.85);
+  padding: 20px;
+  box-shadow: 0 20px 40px -10px rgba(0, 0, 0, 0.7);
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  transition: all 0.35s ease;
-}
-
-/* Scrollbar behaviors */
-.synth-panel::-webkit-scrollbar {
-  width: 4px;
-}
-.synth-panel::-webkit-scrollbar-thumb {
-  background: var(--border);
-  border-radius: 99px;
+  gap: 16px;
 }
 
 /* =========================================================================
-   5. RESPONSIVE ADAPTATIONS (MOBILE MEDIA QUERIES)
+   3. HEADER TABS & BUTTONS (RED/PINK HIGH-CONTRAST DESIGN)
    ========================================================================= */
-@media (max-width: 1024px) {
-  html, body {
-    overflow-y: auto;
-    height: auto;
-    position: relative;
-    padding: 10px;
-  }
-
-  .workspace-wrapper {
-    display: flex;
-    flex-direction: column; /* Stack vertically on Mobile */
-    width: 100%;
-    gap: 12px;
-  }
-
-  .synth-panel {
-    width: 100%;
-    padding: 14px 16px;
-  }
-
-  /* Interactive grid turns to 4-column row on mobile */
-  .locations-grid {
-    grid-template-columns: repeat(4, 1fr) !important;
-    gap: 6px;
-  }
-
-  /* Collapse indicator helper on Mobile */
-  .mobile-collapse-header::after {
-    content: '^';
-    font-size: 0.8rem;
-    font-weight: 700;
-    color: var(--text-muted);
-    transition: transform 0.2s ease;
-  }
+.panel-header-tabs {
+  display: flex;
+  background: rgba(0, 0, 0, 0.25);
+  padding: 4px;
+  border-radius: var(--btn-radius);
+  border: 1px solid rgba(255, 255, 255, 0.04);
 }
 
-/* =========================================================================
-   6. ACOUSTIC EXPLORER GRIDS (2x2 on Laptop, Custom Mobile Adaptability)
-   ========================================================================= */
-.locations-grid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr); /* 2x2 grid standard for Desktop */
-  gap: 12px;
-  margin-bottom: 7px;
-}
-
-.loc-btn {
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid var(--border);
-  color: var(--text-muted);
-  padding: 18px 10px;
-  border-radius: var(--card-radius);
-  font-size: 0.72rem;
-  font-weight: 600;
-  cursor: pointer;
+.panel-tab {
+  flex: 1;
   text-align: center;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
+  padding: 8px 12px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  cursor: pointer;
+  border-radius: calc(var(--btn-radius) - 2px);
+  border: none;
+  background: transparent;
   transition: all 0.2s ease;
 }
 
-.loc-btn svg, .loc-btn .icon {
-  font-size: 1.8rem;
+/* Active Highlight Tab */
+.panel-tab.active {
+  background: var(--accent-pink);
+  color: #ffffff;
+  box-shadow: 0 4px 12px var(--accent-pink-glow);
 }
 
-.loc-btn.selected {
-  background: var(--accent-soft);
-  color: var(--accent);
-  border-color: var(--accent);
-  box-shadow: 0 0 14px var(--accent-glow);
+/* Active Material Blend */
+.material-blend-bar {
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
+  border-radius: var(--card-radius);
+  padding: 10px 14px;
+}
+
+.material-blend-title {
+  font-size: 0.62rem;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  font-weight: 700;
+  letter-spacing: 0.8px;
+  margin-bottom: 4px;
+}
+
+.material-blend-value {
+  font-size: 0.76rem;
+  color: var(--text-main);
+  font-weight: 600;
 }
 
 /* =========================================================================
-   7. CLOCK & APP HEADER WIDGETS
+   4. COLUMN 1: ACOUSTIC EXPLORER (LARGE BUTTONS WITH PINK BORDER GLOW)
    ========================================================================= */
-.clock-card {
+.acoustic-location-title {
+  font-size: 0.65rem;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  color: var(--text-muted);
+  font-weight: 700;
+  margin-top: 4px;
+}
+
+.acoustic-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px;
+}
+
+.acoustic-card {
   background: var(--card-bg);
-  border: 1px solid var(--border);
+  border: 1.5px solid var(--card-border);
   border-radius: var(--card-radius);
-  padding: 12px 18px;
+  padding: 24px 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.acoustic-card-title {
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.acoustic-card-icon {
+  width: 44px;
+  height: 44px;
+  opacity: 0.75;
+}
+
+/* Active card highlight state */
+.acoustic-card.active {
+  border-color: var(--accent-pink);
+  background: rgba(209, 26, 91, 0.05);
+  box-shadow: 0 0 15px var(--accent-pink-glow);
+}
+
+.acoustic-card.active .acoustic-card-title {
+  color: var(--text-main);
+}
+
+.acoustic-card.active .acoustic-card-icon {
+  opacity: 1;
+}
+
+/* =========================================================================
+   5. COLUMN 2: RAIN ENGINE, CLOCK & SLIDERS
+   ========================================================================= */
+.clock-widget {
+  background: rgba(0, 0, 0, 0.2);
+  border: 1px solid var(--card-border);
+  border-radius: var(--card-radius);
+  padding: 14px 18px;
   display: flex;
   justify-content: space-between;
   align-items: center;
-  position: relative;
-  overflow: hidden;
 }
 
-.clock-time-group {
-  display: flex;
-  align-items: baseline;
-  gap: 5px;
-}
-
-.clock-time {
-  font-size: 1.8rem;
+.clock-digits {
+  font-size: 2.2rem;
   font-weight: 700;
-  letter-spacing: 0.5px;
   color: var(--text-main);
-  font-variant-numeric: tabular-nums;
 }
 
-.clock-seconds {
-  font-size: 0.95rem;
-  font-weight: 600;
-  color: var(--accent);
-  font-variant-numeric: tabular-nums;
+.clock-digits span {
+  font-size: 1.1rem;
+  color: var(--text-muted);
+  margin-left: 4px;
 }
 
-.clock-meta {
+.clock-info {
   text-align: right;
   display: flex;
   flex-direction: column;
   gap: 2px;
 }
 
-.clock-date {
-  font-size: 0.75rem;
-  font-weight: 600;
-  color: var(--text-main);
+.clock-day {
+  font-size: 0.8rem;
+  font-weight: 700;
 }
 
-.clock-zone {
+.clock-timezone {
   font-size: 0.65rem;
-  color: var(--accent);
+  color: var(--accent-pink-hover);
+  font-weight: 600;
+}
+
+/* Gentle Night Rain Header Row */
+.scenario-banner {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 4px 0;
+}
+
+.scenario-title {
+  font-size: 1.05rem;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+}
+
+.start-btn {
+  background: var(--accent-pink);
+  color: #fff;
+  border: none;
+  border-radius: var(--btn-radius);
+  padding: 8px 18px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 4px 12px var(--accent-pink-glow);
+  transition: background 0.2s;
+}
+
+.start-btn:hover {
+  background: var(--accent-pink-hover);
+}
+
+/* Quick pills list */
+.pills-list {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pill-item {
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
+  border-radius: var(--btn-radius);
+  padding: 6px 14px;
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.pill-item.active {
+  background: var(--accent-pink);
+  color: #fff;
+  border-color: var(--accent-pink);
+}
+
+/* Slider Custom Styles */
+.slider-container {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.slider-label-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.74rem;
+}
+
+.slider-label {
+  color: var(--text-muted);
   font-weight: 500;
 }
 
+.slider-value {
+  color: var(--text-accent-green);
+  font-weight: 700;
+}
+
+input[type="range"].hud-range {
+  -webkit-appearance: none;
+  width: 100%;
+  height: 4px;
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 2px;
+  outline: none;
+}
+
+input[type="range"].hud-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 2.5px solid var(--accent-pink);
+  box-shadow: 0 0 8px var(--accent-pink-glow);
+  cursor: pointer;
+}
+
+/* Dropdowns & Selects */
+.hud-select {
+  background: var(--input-bg);
+  color: var(--text-main);
+  border: 1px solid var(--card-border);
+  border-radius: var(--btn-radius);
+  padding: 8px 12px;
+  font-size: 0.74rem;
+  outline: none;
+  cursor: pointer;
+}
+
+/* Footer Bottom Actions */
+.footer-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.footer-btn {
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
+  color: var(--text-muted);
+  padding: 10px 4px;
+  font-size: 0.65rem;
+  font-weight: 700;
+  border-radius: var(--btn-radius);
+  cursor: pointer;
+  text-align: center;
+}
+
 /* =========================================================================
-   8. SLIDER STYLINGS & TEXT INDICATORS
+   6. COLUMN 3: ALARM MANAGER (ACTIVE LIST & CREATION)
    ========================================================================= */
-.control-group {
+.new-alarm-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
+  border-radius: var(--card-radius);
+  padding: 12px;
+  gap: 8px;
+}
+
+.alarm-time-input {
+  background: var(--input-bg);
+  border: 1px solid var(--card-border);
+  color: var(--text-main);
+  font-size: 0.74rem;
+  padding: 6px 8px;
+  border-radius: var(--btn-radius);
+}
+
+.add-alarm-btn {
+  background: var(--accent-pink);
+  color: #fff;
+  border: none;
+  padding: 8px 12px;
+  border-radius: var(--btn-radius);
+  font-size: 0.68rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.active-alarm-item {
+  background: rgba(209, 26, 91, 0.06);
+  border: 1px solid var(--accent-pink-soft);
+  border-radius: var(--card-radius);
+  padding: 14px 18px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.alarm-item-details {
   display: flex;
   flex-direction: column;
   gap: 4px;
 }
 
-.control-header {
-  display: flex;
-  justify-content: space-between;
-  font-size: 0.76rem;
+.alarm-item-time {
+  font-size: 1.1rem;
+  font-weight: 700;
 }
 
-.control-header span:first-child {
-  font-weight: 500;
-  color: var(--text-main);
-}
-
-.control-header span:last-child {
-  color: var(--accent);
-  font-variant-numeric: tabular-nums;
+.alarm-item-name {
+  font-size: 0.7rem;
+  color: var(--accent-pink-hover);
   font-weight: 600;
 }
 
-input[type="range"] {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 100%;
-  height: 6px;
-  background: rgba(255, 255, 255, 0.12);
-  border-radius: 4px;
-  outline: none;
-}
-
-input[type="range"]::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  background: var(--text-main);
-  border: 2px solid var(--accent);
-  cursor: pointer;
-  box-shadow: 0 0 10px var(--accent-glow);
-  transition: transform 0.1s ease;
-}
-
-input[type="range"]::-webkit-slider-thumb:active {
-  transform: scale(1.2);
-}
-
-/* =========================================================================
-   9. ALARM MANAGER & SELECTIONS
-   ========================================================================= */
-.alarm-card {
-  background: var(--card-bg);
-  border: 1px solid var(--border);
-  border-radius: var(--card-radius);
-  padding: 12px;
-}
-
-.alarm-add-row {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.alarm-item {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid var(--border);
-  border-radius: var(--btn-radius);
-  padding: 8px 12px;
-  margin-top: 6px;
-}
-
-.toggle-pill {
-  padding: 4px 10px;
-  border-radius: 99px;
-  font-size: 0.65rem;
+.toggle-switch-btn {
+  background: var(--status-active);
+  color: #fff;
+  border: none;
+  font-size: 0.68rem;
   font-weight: 700;
-  border: 1px solid var(--border);
-  background: rgba(255, 255, 255, 0.05);
-  color: var(--text-muted);
+  padding: 6px 14px;
+  border-radius: 99px;
   cursor: pointer;
 }
 
-.toggle-pill.on {
-  background: var(--alarm-soft);
-  border-color: var(--alarm-gold);
-  color: var(--alarm-gold);
-}
-
 /* =========================================================================
-   10. CAPRI GEOMETRIC SPECIAL EFFECTS (CYBERPUNK ENGINE)
+   7. HIGH-FIDELITY MOBILE ADAPTATION (STACKS MATCHING SCREENSHOT 2)
    ========================================================================= */
-[data-theme="capri"] .synth-panel {
-  border: 1.5px solid #ff1e8a;
-  box-shadow:
-    0 0 28px rgba(255, 30, 138, 0.25),
-    inset 0 0 18px rgba(0, 255, 102, 0.08);
-  background-image:
-    radial-gradient(rgba(255, 30, 138, 0.16) 1px, transparent 0),
-    radial-gradient(rgba(0, 255, 102, 0.10) 1px, transparent 0),
-    linear-gradient(180deg, rgba(255, 30, 138, 0.10) 0%, rgba(10, 6, 16, 0.96) 28%);
-  background-size: 14px 14px, 22px 22px, 100% 100%;
-  background-position: 0 0, 7px 7px, 0 0;
-  clip-path: polygon(
-    0 10px, 10px 0,
-    calc(100% - 14px) 0, 100% 14px,
-    100% calc(100% - 10px), calc(100% - 10px) 100%,
-    14px 100%, 0 calc(100% - 14px)
-  );
-}
+@media (max-width: 1024px) {
+  body {
+    padding: 10px;
+    align-items: flex-start;
+    overflow-y: auto;
+  }
 
-[data-theme="capri"] input[type="range"]::-webkit-slider-thumb {
-  border-radius: 2px;
-  background: #00ff66;
-  border: 2px solid #ff1e8a;
-  transform: rotate(45deg);
-  box-shadow: 0 0 10px rgba(0, 255, 102, 0.7);
+  .workspace-container {
+    display: flex;
+    flex-direction: column; /* Stacks panels matching mobile screenshot */
+    width: 100%;
+    gap: 12px;
+  }
+
+  .synth-panel {
+    width: 100%;
+    border-radius: 12px;
+    padding: 14px;
+  }
+
+  /* The 4 large buttons row-format matching Mobile view */
+  .acoustic-grid {
+    grid-template-columns: repeat(4, 1fr) !important;
+    gap: 6px;
+  }
+
+  .acoustic-card {
+    padding: 12px 4px;
+    border-radius: var(--btn-radius);
+    gap: 6px;
+  }
+
+  .acoustic-card-title {
+    font-size: 0.62rem;
+  }
+
+  .acoustic-card-icon {
+    width: 28px;
+    height: 28px;
+  }
 }
