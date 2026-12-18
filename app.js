@@ -599,14 +599,20 @@ function startBackgroundWorkerClock() {
   }
 }
 
-// --- 5. WAKE LOCK & HAPTICS ---
+// --- 5. WAKE LOCK & SLEEP ENGINE (DECOUPLED FROM AUDIO PLAYBACK) ---
 let wakeLockSentinel = null;
 let wakeLockActive = false;
+let userPrefersWakeLock = false; // Default: Screen is allowed to sleep (Sleep: OK)
 const wakeLockBtn = document.getElementById('wakeLockBtn');
 
-async function requestWakeLock() {
+async function requestWakeLock(isUserAction = false) {
+  if (isUserAction) userPrefersWakeLock = true;
   if ('wakeLock' in navigator && document.visibilityState === 'visible') {
     try {
+      if (wakeLockSentinel) {
+        await wakeLockSentinel.release().catch(() => {});
+        wakeLockSentinel = null;
+      }
       wakeLockSentinel = await navigator.wakeLock.request('screen');
       wakeLockActive = true;
       if (wakeLockBtn) {
@@ -615,38 +621,61 @@ async function requestWakeLock() {
       }
       wakeLockSentinel.addEventListener('release', () => {
         wakeLockActive = false;
-        if (wakeLockBtn) {
+        if (!userPrefersWakeLock && wakeLockBtn) {
           wakeLockBtn.textContent = '🔋 Sleep: OK';
           wakeLockBtn.classList.remove('active-dark');
         }
       });
-    } catch (err) {}
+    } catch (err) {
+      wakeLockActive = false;
+    }
   }
 }
 
-function releaseWakeLock() {
+async function releaseWakeLock(isUserAction = false) {
+  if (isUserAction) userPrefersWakeLock = false;
+  wakeLockActive = false;
   if (wakeLockSentinel) {
-    wakeLockSentinel.release().catch(() => {});
+    try {
+      await wakeLockSentinel.release();
+    } catch (err) {}
     wakeLockSentinel = null;
   }
-  wakeLockActive = false;
   if (wakeLockBtn) {
     wakeLockBtn.textContent = '🔋 Sleep: OK';
     wakeLockBtn.classList.remove('active-dark');
   }
+  // Crucial: ensure audio continues playing through the state change
+  if (isPlaying) {
+    ensureRainPlaying();
+  }
 }
 
 if (wakeLockBtn) {
-  wakeLockBtn.addEventListener('click', () => {
-    if (wakeLockActive) releaseWakeLock();
-    else requestWakeLock();
+  // Initialize button label
+  wakeLockBtn.textContent = wakeLockActive ? '⚡ Screen: ON' : '🔋 Sleep: OK';
+  wakeLockBtn.classList.toggle('active-dark', wakeLockActive);
+
+  wakeLockBtn.addEventListener('click', async () => {
+    triggerHaptic([35]);
+    if (wakeLockActive || userPrefersWakeLock) {
+      await releaseWakeLock(true);
+    } else {
+      await requestWakeLock(true);
+    }
+    // Prevent any browser audio ducking/pausing during wake lock transition
+    if (isPlaying) {
+      ensureRainPlaying();
+    }
   });
 }
 
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') {
     if (isPlaying) {
-      requestWakeLock();
+      if (userPrefersWakeLock) {
+        requestWakeLock(false);
+      }
       if (pendingHiddenRebuild) {
         pendingHiddenRebuild = false;
         rebuildRainTrackNow(true);
@@ -655,7 +684,10 @@ document.addEventListener('visibilitychange', () => {
       }
     }
   } else {
-    ensureRainPlaying();
+    // When screen locks or turns off, KEEP PLAYING AUDIO
+    if (isPlaying) {
+      ensureRainPlaying();
+    }
   }
   updateClockAndCheckAlarms();
 });
@@ -665,6 +697,7 @@ function triggerHaptic(pattern = [60]) {
     try { navigator.vibrate(pattern); } catch (e) {}
   }
 }
+
 
 // --- 6. MULTI-SOUND ALARM DEFINITIONS ---
 const ALARM_SOUND_PROFILES = {
