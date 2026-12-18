@@ -1,5 +1,5 @@
 // =========================================================================
-// GENTLE NIGHT RAIN - DEEP SPATIAL VELVET ACOUSTIC & SMART ALARM ENGINE
+// GENTLE NIGHT RAIN - HIGH-CONTRAST SPATIAL LOCATION & SURFACE ENGINE
 // =========================================================================
 
 // Clear any stale Service Worker caches so updates apply immediately
@@ -46,12 +46,12 @@ let currentAlarmBlobUrl = null;
 let isAudioUnlocked = false;
 let pendingHiddenRebuild = false;
 
-// 24kHz gives silky 12kHz acoustic air while generating in <35ms (zero UI freeze)
+// 24kHz gives silky 12kHz acoustic air while generating in <40ms (zero UI freeze)
 const SAMPLE_RATE = 24000;
 const BLOCK_SECONDS = 16.0;
 const CHAIN_BLOCKS = 12;
 
-// --- 2. DEEP, PLEASANT 3D SPATIAL RAIN WAV GENERATOR ---
+// --- 2. LOCATION-ACCURATE & SURFACE-DOMINANT WAV GENERATOR ---
 function generateSeamlessRainWavBlob(params) {
   const sr = SAMPLE_RATE;
   const numSamples = Math.floor(sr * BLOCK_SECONDS);
@@ -59,52 +59,104 @@ function generateSeamlessRainWavBlob(params) {
   const chR = new Float32Array(numSamples);
 
   const locKey = params.location || 'night';
-  const bedNorm = Math.min(1.2, Math.max(0, (params.bed ?? 70) / 100));
+  const bedNorm = Math.min(1.25, Math.max(0, (params.bed ?? 70) / 100));
   const toneHz = Math.min(3200, Math.max(400, params.tone || 1000));
-  const foliageNorm = params.isNone ? 0 : Math.min(1.2, Math.max(0, (params.foliage ?? 70) / 100));
-  const distNorm = Math.min(1.0, Math.max(0, (params.distance ?? 50) / 100));
-  const depthNorm = Math.min(1.25, Math.max(0, (params.depth ?? 50) / 100));
+  const foliageNorm = params.isNone ? 0 : Math.min(1.35, Math.max(0, (params.foliage ?? 75) / 100));
+  const distNorm = Math.min(1.0, Math.max(0, (params.distance ?? 50) / 100)); // 0 = right next to you, 1 = far away
+  const depthNorm = Math.min(1.35, Math.max(0, (params.depth ?? 50) / 100));
 
-  // Distance shapes warmth & air absorption naturally (farther = warmer, deeper, softer transients)
+  // Distance dramatically controls foreground presence vs atmospheric muffle
   const proximity = 1.0 - distNorm;
-  const distAtten = 0.42 + (proximity * 0.58);
-  const airDamp = 0.50 + (proximity * 0.50);
+  const distAtten = 0.30 + (proximity * 0.85);
+  const airDamp = 0.42 + (proximity * 0.68);
 
   const fadeSamples = Math.floor(sr * 1.5);
   const totalGen = numSamples + fadeSamples;
 
-  // Paul Kellet Pink Noise + Brownian Deep Ground Sub-Layer + 2-Stage Velvet Lowpass
+  // Location-Specific Acoustic Profiles for the Continuous Rain Bed
+  let washLowpassMult = 1.0;
+  let washGainMult = 1.0;
+  let chamberFreq = 420;
+  let chamberGainMult = 0.08;
+  let subDepthMult = 1.0;
+  let stereoCrossMix = 0.0; // 0 = wide binaural outdoor, >0 = cozy enclosed room
+  let breezeDepth = 0.08;
+  let breezeSpeed = 1;
+
+  if (locKey === 'night') {
+    // Open Night Sky: Wide binaural air + deep distant horizon rumble
+    washLowpassMult = 1.25;
+    washGainMult = 1.15;
+    chamberFreq = 320;
+    chamberGainMult = 0.05;
+    subDepthMult = 1.35;
+    stereoCrossMix = 0.0;
+    breezeDepth = 0.14;
+    breezeSpeed = 1;
+  } else if (locKey === 'canopy') {
+    // Forest Canopy: Airy high-passed leaf wash + sweeping forest breeze LFO
+    washLowpassMult = 1.35;
+    washGainMult = 0.82;
+    chamberFreq = 680;
+    chamberGainMult = 0.09;
+    subDepthMult = 0.85;
+    stereoCrossMix = 0.08;
+    breezeDepth = 0.24;
+    breezeSpeed = 3;
+  } else if (locKey === 'window') {
+    // Window Side: Rain wash is muffled outside the glass; cozy warm room interior
+    washLowpassMult = 0.52;
+    washGainMult = 0.58;
+    chamberFreq = 360;
+    chamberGainMult = 0.16;
+    subDepthMult = 0.95;
+    stereoCrossMix = 0.28;
+    breezeDepth = 0.05;
+    breezeSpeed = 1;
+  } else if (locKey === 'roof') {
+    // Cozy Roof / Attic: Heavy overhead wooden ceiling resonance + warm enclosure
+    washLowpassMult = 0.68;
+    washGainMult = 0.72;
+    chamberFreq = 195;
+    chamberGainMult = 0.26;
+    subDepthMult = 1.45;
+    stereoCrossMix = 0.22;
+    breezeDepth = 0.09;
+    breezeSpeed = 2;
+  }
+
+  // Filter state variables
   let b0L = 0, b1L = 0, b2L = 0, b3L = 0, b4L = 0, b5L = 0, b6L = 0;
   let b0R = 0, b1R = 0, b2R = 0, b3R = 0, b4R = 0, b5R = 0, b6R = 0;
   let lp1L = 0, lp2L = 0, hpL = 0, subLpL = 0, midBodyL = 0;
   let lp1R = 0, lp2R = 0, hpR = 0, subLpR = 0, midBodyR = 0;
 
-  const effectiveToneHz = toneHz * (0.68 + 0.32 * proximity);
-  const toneAlpha = Math.min(0.78, Math.max(0.05, (2 * Math.PI * effectiveToneHz) / (sr + 2 * Math.PI * effectiveToneHz)));
+  const effectiveToneHz = Math.min(4800, Math.max(280, toneHz * washLowpassMult * (0.55 + 0.45 * proximity)));
+  const toneAlpha = Math.min(0.82, Math.max(0.04, (2 * Math.PI * effectiveToneHz) / (sr + 2 * Math.PI * effectiveToneHz)));
 
   const hpFreq = params.bedHighpassFreq || 175;
-  const hpAlpha = Math.min(0.40, Math.max(0.015, (2 * Math.PI * hpFreq) / (sr + 2 * Math.PI * hpFreq)));
+  const hpAlpha = Math.min(0.45, Math.max(0.015, (2 * Math.PI * hpFreq) / (sr + 2 * Math.PI * hpFreq)));
 
-  const dFreq = params.depthFreq || 165;
-  const depthAlpha = Math.min(0.35, Math.max(0.01, (2 * Math.PI * dFreq) / (sr + 2 * Math.PI * dFreq)));
+  const dFreq = params.depthFreq || 140;
+  const depthAlpha = Math.min(0.35, Math.max(0.008, (2 * Math.PI * dFreq) / (sr + 2 * Math.PI * dFreq)));
 
-  const bodyAlpha = (2 * Math.PI * 480) / (sr + 2 * Math.PI * 480);
+  const bodyAlpha = Math.min(0.5, (2 * Math.PI * chamberFreq) / (sr + 2 * Math.PI * chamberFreq));
 
-  const locWashScale = locKey === 'window' ? 0.85 : (locKey === 'roof' ? 0.92 : 1.0);
-  const washGain = bedNorm * 0.175 * locWashScale;
-  const bodyGain = (bedNorm * 0.065 + depthNorm * 0.085) * (0.7 + 0.3 * distNorm);
-  const subDepthGain = depthNorm * 0.23 * (locKey === 'roof' ? 1.22 : (locKey === 'night' ? 1.15 : 1.0));
+  const washGain = bedNorm * 0.165 * washGainMult;
+  const bodyGain = (bedNorm * 0.06 + depthNorm * 0.12) * chamberGainMult * 6.0;
+  const subDepthGain = depthNorm * 0.25 * subDepthMult;
 
-  const breathOmega1 = (2 * Math.PI * 1.0) / numSamples;
-  const breathOmega2 = (2 * Math.PI * 2.0) / numSamples;
+  const breathOmega1 = (2 * Math.PI * breezeSpeed) / numSamples;
+  const breathOmega2 = (2 * Math.PI * (breezeSpeed + 1)) / numSamples;
 
   for (let i = 0; i < totalGen; i++) {
     const wL = Math.random() * 2 - 1;
     const wR = Math.random() * 2 - 1;
 
-    const modL = 1.0 + 0.08 * Math.sin(i * breathOmega1) + 0.04 * Math.cos(i * breathOmega2);
-    const modR = 1.0 + 0.08 * Math.cos(i * breathOmega1) + 0.04 * Math.sin(i * breathOmega2);
+    const modL = 1.0 + breezeDepth * Math.sin(i * breathOmega1) + (breezeDepth * 0.5) * Math.cos(i * breathOmega2);
+    const modR = 1.0 + breezeDepth * Math.cos(i * breathOmega1) + (breezeDepth * 0.5) * Math.sin(i * breathOmega2);
 
+    // 7-stage Paul Kellet pink noise (Left)
     b0L = 0.99886 * b0L + wL * 0.0555179;
     b1L = 0.99332 * b1L + wL * 0.0750759;
     b2L = 0.96900 * b2L + wL * 0.1538520;
@@ -120,8 +172,9 @@ function generateSeamlessRainWavBlob(params) {
     midBodyL += bodyAlpha * (pinkL - midBodyL);
     subLpL += depthAlpha * (midBodyL - subLpL);
 
-    const sampleL = ((lp2L * washGain) + (midBodyL * bodyGain)) * modL + (subLpL * subDepthGain);
+    const rawL = ((lp2L * washGain) + ((midBodyL - subLpL) * bodyGain)) * modL + (subLpL * subDepthGain);
 
+    // 7-stage Paul Kellet pink noise (Right)
     b0R = 0.99886 * b0R + wR * 0.0555179;
     b1R = 0.99332 * b1R + wR * 0.0750759;
     b2R = 0.96900 * b2R + wR * 0.1538520;
@@ -137,7 +190,10 @@ function generateSeamlessRainWavBlob(params) {
     midBodyR += bodyAlpha * (pinkR - midBodyR);
     subLpR += depthAlpha * (midBodyR - subLpR);
 
-    const sampleR = ((lp2R * washGain) + (midBodyR * bodyGain)) * modR + (subLpR * subDepthGain);
+    const rawR = ((lp2R * washGain) + ((midBodyR - subLpR) * bodyGain)) * modR + (subLpR * subDepthGain);
+
+    const sampleL = rawL * (1 - stereoCrossMix) + rawR * stereoCrossMix;
+    const sampleR = rawR * (1 - stereoCrossMix) + rawL * stereoCrossMix;
 
     if (i < numSamples) {
       chL[i] = sampleL;
@@ -152,14 +208,17 @@ function generateSeamlessRainWavBlob(params) {
     }
   }
 
-  function addSoftModalDrop(startIdx, startFreq, endFreq, decaySec, amp, gainL, gainR) {
-    const samples = Math.floor(sr * decaySec * 2.2);
-    const f0 = Math.min(sr * 0.42, startFreq * airDamp);
-    const f1 = Math.min(sr * 0.42, endFreq * airDamp);
-    const attackSamples = Math.max(6, Math.floor(sr * 0.0025));
-    const decayStep = Math.exp(-1 / (sr * decaySec * 0.38));
+  // Fast, organic physical droplet resonator with optional woody/water/glass transient snap
+  function addPhysicalDrop(startIdx, startFreq, endFreq, decaySec, amp, gainL, gainR, snapMix = 0) {
+    const samples = Math.floor(sr * decaySec * 2.3);
+    const f0 = Math.min(sr * 0.44, startFreq * airDamp);
+    const f1 = Math.min(sr * 0.44, endFreq * airDamp);
+    const attackSamples = Math.max(4, Math.floor(sr * 0.0018));
+    const snapSamples = Math.floor(sr * 0.0022);
+    const decayStep = Math.exp(-1 / (sr * decaySec * 0.40));
     let envDecay = 1.0;
     let phase = 0;
+    let snapLp = 0;
 
     for (let i = 0; i < samples; i++) {
       const idx = (startIdx + i) % numSamples;
@@ -168,29 +227,42 @@ function generateSeamlessRainWavBlob(params) {
       phase += (2 * Math.PI * currFreq) / sr;
 
       const attack = i < attackSamples ? 0.5 * (1 - Math.cos((Math.PI * i) / attackSamples)) : 1.0;
-      const s = Math.sin(phase) * amp * attack * envDecay;
+      let s = Math.sin(phase) * amp * attack * envDecay;
       envDecay *= decayStep;
+
+      if (snapMix > 0 && i < snapSamples) {
+        const snapEnv = 1.0 - (i / snapSamples);
+        snapLp += 0.45 * ((Math.random() * 2 - 1) - snapLp);
+        s += snapLp * amp * snapMix * snapEnv;
+      }
 
       chL[idx] += s * gainL;
       chR[idx] += s * gainR;
     }
   }
 
+  // --- SURFACE MODIFIER SYNTHESIS (HIGHLY DISTINCT FOREGROUND & MIDGROUND TEXTURES) ---
   if (!params.isNone && foliageNorm > 0.01) {
     const timeScale = BLOCK_SECONDS / 20.0;
-    const patterBase = params.patterFreq || 950;
+    const activeList = Array.from(params.surfaces || []);
 
-    const numPatterGrains = Math.floor(3200 * foliageNorm * timeScale);
+    // Normalize gain so single or blended surfaces always sit clearly in front of the rain wash
+    const countScale = activeList.length > 1 ? (1 / Math.pow(activeList.length, 0.38)) : 1.0;
+    const baseSurfaceGain = foliageNorm * distAtten * countScale * 2.35;
+
+    // 1. Location-Tailored Patter Bed (Soft background droplets matching the active surfaces)
+    const patterBase = params.patterFreq || 950;
+    const numPatterGrains = Math.floor(2600 * foliageNorm * timeScale);
     for (let n = 0; n < numPatterGrains; n++) {
       const startIdx = Math.floor(Math.random() * numSamples);
-      const len = Math.floor(sr * (0.0045 + Math.random() * 0.0065));
+      const len = Math.floor(sr * (0.004 + Math.random() * 0.006));
       const pan = Math.random();
-      const dropDepth = Math.pow(Math.random(), 1.6);
-      const amp = (0.014 + 0.028 * dropDepth) * foliageNorm * distAtten;
-      const startFreq = (patterBase * 0.65 + Math.random() * 950) * airDamp * (0.7 + 0.3 * dropDepth);
-      const endFreq = startFreq * 0.58;
+      const dropDepth = Math.pow(Math.random(), 1.5);
+      const amp = (0.018 + 0.038 * dropDepth) * foliageNorm * distAtten;
+      const startFreq = (patterBase * 0.6 + Math.random() * 900) * airDamp * (0.65 + 0.35 * dropDepth);
+      const endFreq = startFreq * 0.55;
       let phase = 0;
-      const decayStep = Math.exp(-3.2 / len);
+      const decayStep = Math.exp(-3.1 / len);
       let envDecay = 1.0;
 
       for (let j = 0; j < len; j++) {
@@ -201,120 +273,181 @@ function generateSeamlessRainWavBlob(params) {
         const currFreq = startFreq + (endFreq - startFreq) * prog;
         phase += (2 * Math.PI * currFreq) / sr;
         const s = Math.sin(phase) * amp * win;
-        chL[idx] += s * (1 - pan * 0.72);
-        chR[idx] += s * (0.28 + pan * 0.72);
+        chL[idx] += s * (1 - pan * 0.75);
+        chR[idx] += s * (0.25 + pan * 0.75);
       }
     }
 
-    const activeList = Array.from(params.surfaces || []);
-    const countScale = activeList.length > 1 ? (1 / Math.sqrt(activeList.length)) : 1.0;
-    const baseSurfaceGain = foliageNorm * distAtten * countScale;
-
+    // 2. Distinct Physical Surface Modifiers
     activeList.forEach(surfKey => {
       if (surfKey === 'foliage') {
-        const hits = Math.floor(540 * foliageNorm * timeScale);
-        for (let n = 0; n < hits; n++) {
-          const startIdx = Math.floor(Math.random() * numSamples);
-          const pan = (Math.random() * 2 - 1) * 0.82;
-          const gainL = Math.cos((pan + 1) * Math.PI / 4);
-          const gainR = Math.sin((pan + 1) * Math.PI / 4);
-          const layerScale = 0.25 + 0.75 * Math.pow(Math.random(), 1.4);
-          const vel = layerScale * baseSurfaceGain;
-
-          const baseLeaf = 480 + Math.random() * 380;
-          addSoftModalDrop(startIdx, baseLeaf, baseLeaf * 0.44, 0.028, 0.13 * vel, gainL, gainR);
-
-          if (Math.random() < 0.65) {
-            const delaySec = 0.065 + Math.random() * 0.070;
-            const dropStart = (startIdx + Math.floor(sr * delaySec)) % numSamples;
-            const fStart = 440 + Math.random() * 340;
-            addSoftModalDrop(dropStart, fStart, fStart * 1.32, 0.034, 0.095 * vel, gainL, gainR);
-          }
-        }
-      } else if (surfKey === 'puddle') {
-        const hits = Math.floor(440 * foliageNorm * timeScale);
-        for (let n = 0; n < hits; n++) {
-          const startIdx = Math.floor(Math.random() * numSamples);
-          const pan = (Math.random() * 2 - 1) * 0.76;
-          const gainL = Math.cos((pan + 1) * Math.PI / 4);
-          const gainR = Math.sin((pan + 1) * Math.PI / 4);
-          const vel = (0.3 + 0.7 * Math.pow(Math.random(), 1.3)) * baseSurfaceGain;
-
-          const entryFreq = 340 + Math.random() * 220;
-          addSoftModalDrop(startIdx, entryFreq, entryFreq * 0.52, 0.016, 0.10 * vel, gainL, gainR);
-
-          const bubbleStart = (startIdx + Math.floor(sr * 0.004)) % numSamples;
-          const startFreq = 280 + Math.random() * 150;
-          const endFreq = startFreq * (1.45 + Math.random() * 0.38);
-          addSoftModalDrop(bubbleStart, startFreq, endFreq, 0.040, 0.14 * vel, gainL, gainR);
-        }
-      } else if (surfKey === 'glass') {
-        const hits = Math.floor(620 * foliageNorm * timeScale);
-        for (let n = 0; n < hits; n++) {
-          const startIdx = Math.floor(Math.random() * numSamples);
-          const pan = (Math.random() * 2 - 1) * 0.68;
-          const gainL = Math.cos((pan + 1) * Math.PI / 4);
-          const gainR = Math.sin((pan + 1) * Math.PI / 4);
-          const vel = (0.25 + 0.75 * Math.pow(Math.random(), 1.5)) * baseSurfaceGain;
-
-          const glassFreq = 1350 + Math.random() * 850;
-          addSoftModalDrop(startIdx, glassFreq, glassFreq * 0.60, 0.013, 0.115 * vel, gainL, gainR);
-
-          const frameFreq = 380 + Math.random() * 240;
-          addSoftModalDrop(startIdx, frameFreq, frameFreq * 0.55, 0.024, 0.125 * vel, gainL, gainR);
-        }
-      } else if (surfKey === 'tin') {
-        const hits = Math.floor(500 * foliageNorm * timeScale);
-        for (let n = 0; n < hits; n++) {
-          const startIdx = Math.floor(Math.random() * numSamples);
-          const pan = (Math.random() * 2 - 1) * 0.74;
-          const gainL = Math.cos((pan + 1) * Math.PI / 4);
-          const gainR = Math.sin((pan + 1) * Math.PI / 4);
-          const vel = (0.25 + 0.75 * Math.pow(Math.random(), 1.4)) * baseSurfaceGain;
-
-          const baseMetalFreq = (420 + Math.random() * 340) * airDamp;
-          addSoftModalDrop(startIdx, baseMetalFreq, baseMetalFreq * 0.88, 0.038, 0.11 * vel, gainL, gainR);
-          addSoftModalDrop(startIdx, baseMetalFreq * 1.47, baseMetalFreq * 1.35, 0.022, 0.065 * vel, gainL, gainR);
-          addSoftModalDrop(startIdx, 1450 * airDamp, 980 * airDamp, 0.009, 0.055 * vel, gainL, gainR);
-        }
-      } else if (surfKey === 'stone') {
-        const hits = Math.floor(560 * foliageNorm * timeScale);
-        for (let n = 0; n < hits; n++) {
-          const startIdx = Math.floor(Math.random() * numSamples);
-          const pan = (Math.random() * 2 - 1) * 0.72;
-          const gainL = Math.cos((pan + 1) * Math.PI / 4);
-          const gainR = Math.sin((pan + 1) * Math.PI / 4);
-          const vel = (0.3 + 0.7 * Math.pow(Math.random(), 1.35)) * baseSurfaceGain;
-
-          const stoneFreq = 520 + Math.random() * 360;
-          addSoftModalDrop(startIdx, stoneFreq, stoneFreq * 0.46, 0.017, 0.13 * vel, gainL, gainR);
-          const wetFreq = 1050 + Math.random() * 520;
-          addSoftModalDrop(startIdx, wetFreq, wetFreq * 0.62, 0.011, 0.08 * vel, gainL, gainR);
-        }
-      } else if (surfKey === 'shingles') {
+        // 🌿 WET FOLIAGE: Broadleaf thwack + leafy rustle + multi-tier canopy drip cascade
         const hits = Math.floor(680 * foliageNorm * timeScale);
         for (let n = 0; n < hits; n++) {
           const startIdx = Math.floor(Math.random() * numSamples);
-          const pan = (Math.random() * 2 - 1) * 0.84;
+          const pan = (Math.random() * 2 - 1) * 0.88;
           const gainL = Math.cos((pan + 1) * Math.PI / 4);
           const gainR = Math.sin((pan + 1) * Math.PI / 4);
-          const vel = (0.3 + 0.7 * Math.pow(Math.random(), 1.35)) * baseSurfaceGain;
+          const vel = (0.35 + 0.65 * Math.pow(Math.random(), 1.25)) * baseSurfaceGain;
 
-          const shingleFreq = 640 + Math.random() * 420;
-          addSoftModalDrop(startIdx, shingleFreq, shingleFreq * 0.48, 0.022, 0.12 * vel, gainL, gainR);
-          const rafterFreq = 145 + Math.random() * 110;
-          addSoftModalDrop(startIdx, rafterFreq, rafterFreq * 0.62, 0.045, 0.185 * vel, gainL, gainR);
+          // Broadleaf elastic impact (pitch bends down as leaf flexes)
+          const leafFreq = 440 + Math.random() * 420;
+          addPhysicalDrop(startIdx, leafFreq, leafFreq * 0.38, 0.026, 0.16 * vel, gainL, gainR, 0.55);
+
+          // Cascading secondary & tertiary drips falling onto lower leaves
+          if (Math.random() < 0.78) {
+            const delay1 = Math.floor(sr * (0.045 + Math.random() * 0.065));
+            const f1 = 580 + Math.random() * 460;
+            addPhysicalDrop((startIdx + delay1) % numSamples, f1, f1 * 1.38, 0.028, 0.12 * vel, gainL, gainR, 0.25);
+
+            if (Math.random() < 0.45) {
+              const delay2 = delay1 + Math.floor(sr * (0.050 + Math.random() * 0.060));
+              const f2 = 720 + Math.random() * 520;
+              addPhysicalDrop((startIdx + delay2) % numSamples, f2, f2 * 1.45, 0.024, 0.085 * vel, gainR, gainL, 0.15);
+            }
+          }
+        }
+      } else if (surfKey === 'puddle') {
+        // 🌊 FOREST PUDDLE: Deep liquid cavity plop + unmistakable rising Helmholtz bubble ("bloop")
+        const hits = Math.floor(580 * foliageNorm * timeScale);
+        for (let n = 0; n < hits; n++) {
+          const startIdx = Math.floor(Math.random() * numSamples);
+          const pan = (Math.random() * 2 - 1) * 0.80;
+          const gainL = Math.cos((pan + 1) * Math.PI / 4);
+          const gainR = Math.sin((pan + 1) * Math.PI / 4);
+          const vel = (0.40 + 0.60 * Math.pow(Math.random(), 1.2)) * baseSurfaceGain;
+
+          // Initial water surface dimple thud
+          const entryFreq = 290 + Math.random() * 190;
+          addPhysicalDrop(startIdx, entryFreq, entryFreq * 0.48, 0.015, 0.13 * vel, gainL, gainR, 0.35);
+
+          // Signature rising-pitch air bubble resonance (300Hz sweeping up to 850Hz)
+          const bubbleStart = (startIdx + Math.floor(sr * 0.0035)) % numSamples;
+          const startFreq = 260 + Math.random() * 220;
+          const endFreq = startFreq * (1.75 + Math.random() * 0.65);
+          addPhysicalDrop(bubbleStart, startFreq, endFreq, 0.044, 0.21 * vel, gainL, gainR, 0);
+
+          // Secondary ripple harmonic on larger plops
+          if (Math.random() < 0.45) {
+            const ripStart = (bubbleStart + Math.floor(sr * 0.022)) % numSamples;
+            addPhysicalDrop(ripStart, endFreq * 0.85, endFreq * 1.25, 0.030, 0.10 * vel, gainL, gainR, 0);
+          }
+        }
+      } else if (surfKey === 'glass') {
+        // 🪟 WINDOW GLASS: Intimate crystalline pane tap + damped wooden sill resonance + double-tap streaks
+        const hits = Math.floor(740 * foliageNorm * timeScale);
+        for (let n = 0; n < hits; n++) {
+          const startIdx = Math.floor(Math.random() * numSamples);
+          const pan = (Math.random() * 2 - 1) * 0.65;
+          const gainL = Math.cos((pan + 1) * Math.PI / 4);
+          const gainR = Math.sin((pan + 1) * Math.PI / 4);
+          const vel = (0.30 + 0.70 * Math.pow(Math.random(), 1.35)) * baseSurfaceGain;
+
+          // Crisp glass pane tick (1550Hz - 2750Hz)
+          const glassFreq = 1550 + Math.random() * 1200;
+          addPhysicalDrop(startIdx, glassFreq, glassFreq * 0.58, 0.011, 0.17 * vel, gainL, gainR, 0.65);
+
+          // Warm interior wooden window frame & sill thud (310Hz - 520Hz)
+          const frameFreq = 310 + Math.random() * 210;
+          addPhysicalDrop(startIdx, frameFreq, frameFreq * 0.52, 0.024, 0.18 * vel, gainL, gainR, 0);
+
+          // Occasional double-tap droplet sliding down the pane
+          if (Math.random() < 0.35) {
+            const slideDelay = Math.floor(sr * (0.018 + Math.random() * 0.025));
+            addPhysicalDrop((startIdx + slideDelay) % numSamples, glassFreq * 1.12, glassFreq * 0.68, 0.009, 0.11 * vel, gainL, gainR, 0.4);
+          }
+        }
+      } else if (surfKey === 'tin') {
+        // 🥫 ROOF TIN: Unmistakable resonant corrugated metal overhang (4 inharmonic bell/plate partials)
+        const hits = Math.floor(580 * foliageNorm * timeScale);
+        for (let n = 0; n < hits; n++) {
+          const startIdx = Math.floor(Math.random() * numSamples);
+          const pan = (Math.random() * 2 - 1) * 0.78;
+          const gainL = Math.cos((pan + 1) * Math.PI / 4);
+          const gainR = Math.sin((pan + 1) * Math.PI / 4);
+          const vel = (0.32 + 0.68 * Math.pow(Math.random(), 1.3)) * baseSurfaceGain;
+
+          const baseMetal = 390 + Math.random() * 340;
+          // Fundamental metallic body + 3 inharmonic corrugated plate overtones
+          addPhysicalDrop(startIdx, baseMetal, baseMetal * 0.92, 0.052, 0.15 * vel, gainL, gainR, 0.45);
+          addPhysicalDrop(startIdx, baseMetal * 1.51, baseMetal * 1.44, 0.034, 0.11 * vel, gainL, gainR, 0);
+          addPhysicalDrop(startIdx, baseMetal * 2.18, baseMetal * 2.05, 0.022, 0.08 * vel, gainL, gainR, 0);
+          addPhysicalDrop(startIdx, 1850 + Math.random() * 750, 1150, 0.010, 0.09 * vel, gainL, gainR, 0.5);
+        }
+      } else if (surfKey === 'stone') {
+        // 🪨 STONE SLAB: Dense mineral thud + crisp wet patio micro-splatter
+        const hits = Math.floor(660 * foliageNorm * timeScale);
+        for (let n = 0; n < hits; n++) {
+          const startIdx = Math.floor(Math.random() * numSamples);
+          const pan = (Math.random() * 2 - 1) * 0.75;
+          const gainL = Math.cos((pan + 1) * Math.PI / 4);
+          const gainR = Math.sin((pan + 1) * Math.PI / 4);
+          const vel = (0.35 + 0.65 * Math.pow(Math.random(), 1.3)) * baseSurfaceGain;
+
+          // Solid stone slab knock
+          const stoneFreq = 480 + Math.random() * 340;
+          addPhysicalDrop(startIdx, stoneFreq, stoneFreq * 0.42, 0.015, 0.17 * vel, gainL, gainR, 0.85);
+
+          // Wet stone surface splash
+          const splashFreq = 1180 + Math.random() * 720;
+          addPhysicalDrop(startIdx, splashFreq, splashFreq * 0.64, 0.012, 0.13 * vel, gainL, gainR, 0.70);
+        }
+      } else if (surfKey === 'shingles') {
+        // 🪨 SHINGLES: Heavy overhead slate shingle snap + deep booming wooden attic rafter resonance
+        const hits = Math.floor(760 * foliageNorm * timeScale);
+        for (let n = 0; n < hits; n++) {
+          const startIdx = Math.floor(Math.random() * numSamples);
+          const pan = (Math.random() * 2 - 1) * 0.85;
+          const gainL = Math.cos((pan + 1) * Math.PI / 4);
+          const gainR = Math.sin((pan + 1) * Math.PI / 4);
+          const vel = (0.35 + 0.65 * Math.pow(Math.random(), 1.25)) * baseSurfaceGain;
+
+          // Overhead slate shingle tap
+          const shingleFreq = 580 + Math.random() * 380;
+          addPhysicalDrop(startIdx, shingleFreq, shingleFreq * 0.46, 0.020, 0.15 * vel, gainL, gainR, 0.45);
+
+          // Deep, cozy wooden attic beam & rafter thud (115Hz - 210Hz)
+          const rafterFreq = 115 + Math.random() * 95;
+          addPhysicalDrop(startIdx, rafterFreq, rafterFreq * 0.58, 0.055, 0.25 * vel, gainL, gainR, 0);
         }
       }
     });
   }
 
-  // 3. 3D Spatial Acoustic Early Reflections
-  const verbMix = 0.16 + (depthNorm * 0.18) + (distNorm * 0.10);
-  const delay1 = Math.floor(sr * (locKey === 'window' || locKey === 'roof' ? 0.017 : 0.029));
-  const delay2 = Math.floor(sr * (locKey === 'window' || locKey === 'roof' ? 0.039 : 0.063));
+  // --- 3. LOCATION-SPECIFIC 3D SPATIAL REVERB & ROOM/CANOPY REFLECTIONS ---
+  let verbMix = 0.15;
+  let d1Sec = 0.024, d2Sec = 0.052;
+  let revAlpha = 0.28;
+
+  if (locKey === 'window') {
+    // Cozy bedroom early reflections (short, warm indoor walls)
+    verbMix = 0.24 + (depthNorm * 0.16);
+    d1Sec = 0.013;
+    d2Sec = 0.029;
+    revAlpha = 0.22;
+  } else if (locKey === 'roof') {
+    // Wooden attic chamber reflections (warm, resonant low-mid body)
+    verbMix = 0.28 + (depthNorm * 0.20);
+    d1Sec = 0.019;
+    d2Sec = 0.043;
+    revAlpha = 0.18;
+  } else if (locKey === 'canopy') {
+    // Wide forest tree-trunk reflections (spacious, airy binaural scatter)
+    verbMix = 0.20 + (depthNorm * 0.18) + (distNorm * 0.12);
+    d1Sec = 0.033;
+    d2Sec = 0.071;
+    revAlpha = 0.36;
+  } else {
+    // Open Night Sky (long, subtle horizon air diffusion)
+    verbMix = 0.14 + (depthNorm * 0.18) + (distNorm * 0.14);
+    d1Sec = 0.041;
+    d2Sec = 0.089;
+    revAlpha = 0.25;
+  }
+
+  const delay1 = Math.floor(sr * d1Sec);
+  const delay2 = Math.floor(sr * d2Sec);
   let revLpL = 0, revLpR = 0;
-  const revAlpha = 0.28;
 
   for (let i = 0; i < numSamples; i++) {
     const idx1 = (i - delay1 + numSamples) % numSamples;
@@ -356,10 +489,10 @@ function generateSeamlessRainWavBlob(params) {
   const pcmBuffer = new ArrayBuffer(singleChunkByteSize);
   const pcmView = new DataView(pcmBuffer);
   let offset = 0;
-  const warmGain = 1.65;
+  const warmGain = 1.75;
   for (let i = 0; i < numSamples; i++) {
-    const sL = Math.tanh(chL[i] * warmGain) * 0.94;
-    const sR = Math.tanh(chR[i] * warmGain) * 0.94;
+    const sL = Math.tanh(chL[i] * warmGain) * 0.95;
+    const sR = Math.tanh(chR[i] * warmGain) * 0.95;
     pcmView.setInt16(offset, sL < 0 ? sL * 0x8000 : sL * 0x7FFF, true);
     offset += 2;
     pcmView.setInt16(offset, sR < 0 ? sR * 0x8000 : sR * 0x7FFF, true);
@@ -381,7 +514,7 @@ function getTargetRainVolume() {
   const masterVal = masterSlider ? Number(masterSlider.value) : 75;
   if (masterVal <= 0) return 0.0;
   const norm = Math.max(0.03, Math.min(1.0, masterVal / 100));
-  const pleasantVol = Math.min(1.0, Math.pow(norm, 0.72) * weatherEnvelopeScale);
+  const pleasantVol = Math.min(1.0, Math.pow(norm, 0.68) * weatherEnvelopeScale);
 
   if (isMaxVolPreview) {
     return Math.max(0.22, pleasantVol * 0.22);
@@ -762,7 +895,7 @@ function updateClockAndCheckAlarms() {
   if (needsListRefresh) renderAlarms();
 }
 
-// --- 8. PHYSICAL SURFACES & LOCATIONS ---
+// --- 8. HIGH-CONTRAST PHYSICAL SURFACES & LOCATIONS ---
 let isPlaying = false;
 let isDimmed = false;
 let currentLocation = 'night';
@@ -772,13 +905,13 @@ let weatherCycleTimer = null;
 let currentPhaseIndex = 1;
 
 const SURFACES = {
-  none: { id: 'none', label: '🌌 Open Night Air', hint: 'No Close Surface (Deep Velvet Atmospheric Wash)' },
-  foliage: { id: 'foliage', label: '🌿 Wet Foliage', hint: 'Soft Broadleaf Drips & Layered Canopy Depth' },
-  puddle: { id: 'puddle', label: '🌊 Forest Puddle', hint: 'Warm Liquid Plops & Gentle Water Ripples' },
-  glass: { id: 'glass', label: '🪟 Window Glass', hint: 'Cozy Damped Pane Taps & Warm Wooden Sill' },
-  tin: { id: 'tin', label: '🥫 Roof Tin', hint: 'Mellow Overhang Metal Drops & Room Resonance' },
-  stone: { id: 'stone', label: '🪨 Stone Slab', hint: 'Damped Wet Patio Stone Drops' },
-  shingles: { id: 'shingles', label: '🪨 Shingles', hint: 'Warm Overhead Slate Shingles & Deep Rafter Thuds' }
+  none: { id: 'none', label: '🌌 Open Night Air', hint: 'Pure Binaural Sky Wash & Deep Horizon Warmth' },
+  foliage: { id: 'foliage', label: '🌿 Wet Foliage', hint: 'Broadleaf Thwacks & Multi-Tier Canopy Drips' },
+  puddle: { id: 'puddle', label: '🌊 Forest Puddle', hint: 'Deep Liquid Plops & Rising Bubble Cavities' },
+  glass: { id: 'glass', label: '🪟 Window Glass', hint: 'Close Pane Ticks + Muffled Interior Room Warmth' },
+  tin: { id: 'tin', label: '🥫 Roof Tin', hint: 'Resonant Corrugated Metal Overhang Drops' },
+  stone: { id: 'stone', label: '🪨 Stone Slab', hint: 'Heavy Wet Patio Stone Knocks & Splatter' },
+  shingles: { id: 'shingles', label: '🪨 Shingles', hint: 'Overhead Slate Shingles & Booming Attic Rafters' }
 };
 
 const LOCATIONS = {
@@ -787,32 +920,32 @@ const LOCATIONS = {
     allowedSurfaces: ['none'],
     defaultSurfaces: ['none'],
     multiSelect: false,
-    bed: 78, tone: 1050, foliage: 0, distance: 65, depth: 68,
-    patterFreq: 950, depthFreq: 185, bedHighpassFreq: 190
+    bed: 82, tone: 1350, foliage: 0, distance: 68, depth: 75,
+    patterFreq: 1050, depthFreq: 115, bedHighpassFreq: 210
   },
   canopy: {
     name: 'Forest Canopy',
     allowedSurfaces: ['foliage', 'puddle'],
-    defaultSurfaces: ['foliage', 'puddle'],
+    defaultSurfaces: ['foliage'],
     multiSelect: true,
-    bed: 68, tone: 1180, foliage: 76, distance: 48, depth: 60,
-    patterFreq: 1080, depthFreq: 210, bedHighpassFreq: 200
+    bed: 56, tone: 1550, foliage: 88, distance: 26, depth: 52,
+    patterFreq: 1220, depthFreq: 220, bedHighpassFreq: 260
   },
   window: {
     name: 'Window Side',
     allowedSurfaces: ['glass', 'tin', 'stone'],
     defaultSurfaces: ['glass'],
     multiSelect: true,
-    bed: 60, tone: 820, foliage: 74, distance: 38, depth: 56,
-    patterFreq: 1320, depthFreq: 165, bedHighpassFreq: 160
+    bed: 46, tone: 680, foliage: 86, distance: 18, depth: 64,
+    patterFreq: 1580, depthFreq: 145, bedHighpassFreq: 135
   },
   roof: {
     name: 'Cozy Roof',
     allowedSurfaces: ['shingles', 'tin'],
     defaultSurfaces: ['shingles'],
     multiSelect: true,
-    bed: 72, tone: 880, foliage: 78, distance: 44, depth: 78,
-    patterFreq: 920, depthFreq: 145, bedHighpassFreq: 145
+    bed: 60, tone: 760, foliage: 90, distance: 22, depth: 88,
+    patterFreq: 860, depthFreq: 120, bedHighpassFreq: 125
   }
 };
 
@@ -850,7 +983,7 @@ function renderLocationSurfaces() {
     if (dropletControlGroupEl) dropletControlGroupEl.classList.add('disabled-group');
     const pill = document.createElement('div');
     pill.className = 'surface-none-pill';
-    pill.textContent = '🌌 Open Night Sky — Deep distant rain wash & horizon warmth';
+    pill.textContent = '🌌 Open Night Sky — Wide binaural rain wash & deep horizon rumble';
     surfacesGridEl.appendChild(pill);
     return;
   }
@@ -869,7 +1002,7 @@ function renderLocationSurfaces() {
     if (surfaceContextHintEl) {
       surfaceContextHintEl.textContent = activeSurfaces.size > 1
         ? `Blend (${activeSurfaces.size} Active): ${activeNames.join(' + ')}`
-        : (SURFACES[Array.from(activeSurfaces)[0]]?.hint + ' (Multi-select enabled)');
+        : (SURFACES[Array.from(activeSurfaces)[0]]?.hint + ' (Tap others to blend)');
     }
   } else {
     const activeKey = Array.from(activeSurfaces)[0] || loc.defaultSurfaces[0];
@@ -994,7 +1127,7 @@ function updateParameters() {
   clearTimeout(sliderDebounceTimer);
   sliderDebounceTimer = setTimeout(() => {
     rebuildRainTrackNow(true);
-  }, 220);
+  }, 200);
 }
 
 // --- 10. HIGH-VOLUME ALARM SWELL & SAFE DUCKING ---
@@ -1264,12 +1397,12 @@ if (testAlarmBtn) {
   });
 }
 
-// --- 11. WEATHER SCENARIO MODIFIERS (WITH DEPTH & DISTANCE EVOLUTION) ---
+// --- 11. DRAMATIC WEATHER SCENARIO MODIFIERS ---
 const WEATHER_MODIFIERS = [
-  { name: 'Passing Drizzle',  bedScale: 0.65, toneScale: 0.88, dropScale: 0.70, distOffset: +12, depthScale: 0.80, volScale: 0.86, duration: 45000 },
-  { name: 'Steady Shower',    bedScale: 1.00, toneScale: 1.00, dropScale: 1.00, distOffset: 0,   depthScale: 1.00, volScale: 1.00, duration: 60000 },
-  { name: 'Deep Cloudburst',  bedScale: 1.18, toneScale: 0.95, dropScale: 1.22, distOffset: -12, depthScale: 1.28, volScale: 1.10, duration: 50000 },
-  { name: 'Clearing Canopy',  bedScale: 0.52, toneScale: 0.92, dropScale: 1.15, distOffset: -6,  depthScale: 0.75, volScale: 0.82, duration: 45000 }
+  { name: 'Light Passing Mist', bedScale: 0.48, toneScale: 0.78, dropScale: 0.55, distOffset: +22, depthScale: 0.65, volScale: 0.82, duration: 42000 },
+  { name: 'Steady Night Shower', bedScale: 1.00, toneScale: 1.00, dropScale: 1.00, distOffset: 0,   depthScale: 1.00, volScale: 1.00, duration: 55000 },
+  { name: 'Heavy Downpour',      bedScale: 1.35, toneScale: 1.25, dropScale: 1.30, distOffset: -18, depthScale: 1.40, volScale: 1.15, duration: 48000 },
+  { name: 'Post-Storm Drips',    bedScale: 0.32, toneScale: 0.85, dropScale: 1.25, distOffset: -14, depthScale: 0.60, volScale: 0.86, duration: 40000 }
 ];
 
 function runWeatherCycle() {
@@ -1278,15 +1411,15 @@ function runWeatherCycle() {
   currentPhaseIndex = (currentPhaseIndex + 1 + Math.floor(Math.random() * 2)) % WEATHER_MODIFIERS.length;
   const mod = WEATHER_MODIFIERS[currentPhaseIndex];
 
-  if (phaseLabel) phaseLabel.textContent = `${mod.name}`;
+  if (phaseLabel) phaseLabel.textContent = `${mod.name} (${baseLoc.name})`;
 
-  const targetBed = Math.min(100, Math.max(30, Math.round(baseLoc.bed * mod.bedScale)));
+  const targetBed = Math.min(100, Math.max(20, Math.round(baseLoc.bed * mod.bedScale)));
   const targetTone = Math.min(3000, Math.max(400, Math.round(baseLoc.tone * mod.toneScale)));
   const targetDrop = currentLocation === 'night'
     ? 0
-    : Math.min(100, Math.max(20, Math.round(baseLoc.foliage * mod.dropScale)));
-  const targetDist = Math.min(95, Math.max(15, Math.round(baseLoc.distance + (mod.distOffset || 0))));
-  const targetDepth = Math.min(100, Math.max(20, Math.round(baseLoc.depth * mod.depthScale)));
+    : Math.min(100, Math.max(15, Math.round(baseLoc.foliage * mod.dropScale)));
+  const targetDist = Math.min(95, Math.max(8, Math.round(baseLoc.distance + (mod.distOffset || 0))));
+  const targetDepth = Math.min(100, Math.max(15, Math.round(baseLoc.depth * mod.depthScale)));
 
   if (bedSlider) bedSlider.value = targetBed;
   if (toneSlider) toneSlider.value = targetTone;
@@ -1303,7 +1436,7 @@ function runWeatherCycle() {
     pendingHiddenRebuild = true;
   }
 
-  const jitter = (Math.random() * 10000) - 5000;
+  const jitter = (Math.random() * 8000) - 4000;
   weatherCycleTimer = setTimeout(runWeatherCycle, mod.duration + jitter);
 }
 
@@ -1384,9 +1517,15 @@ if (natureToggleBtn) {
       if (!isPlaying && powerBtn) powerBtn.click();
       runWeatherCycle();
     } else {
+      const loc = LOCATIONS[currentLocation];
       weatherEnvelopeScale = 1.0;
-      updateUiLabelsOnly();
-      if (phaseLabel) phaseLabel.textContent = `Steady (${LOCATIONS[currentLocation].name})`;
+      if (bedSlider) bedSlider.value = loc.bed;
+      if (toneSlider) toneSlider.value = loc.tone;
+      if (foliageSlider) foliageSlider.value = loc.foliage;
+      if (distanceSlider) distanceSlider.value = loc.distance;
+      if (depthSlider) depthSlider.value = loc.depth;
+      if (phaseLabel) phaseLabel.textContent = `Steady (${loc.name})`;
+      rebuildRainTrackNow(true);
     }
   });
 }
@@ -1427,7 +1566,7 @@ if (masterSlider) {
           natureToggleBtn.textContent = '🌱 Cycle: OFF';
         }
         if (statusDot) statusDot.classList.remove('pulsing');
-        if (phaseLabel) phaseLabel.textContent = 'Custom Mix';
+        if (phaseLabel) phaseLabel.textContent = `Custom (${LOCATIONS[currentLocation].name})`;
       }
       updateParameters();
     });
@@ -1848,7 +1987,6 @@ let isSearchingGifs = false;
 let searchDebounceTimer = null;
 let activeSearchQuery = '';
 
-// Giphy public beta key (CORS-enabled)
 const GIPHY_PUBLIC_KEY = 'dc6zaTOxFJmzC';
 const resolvedUrlCache = new Map();
 
@@ -1903,9 +2041,6 @@ function extractTitleFromGifUrl(rawUrl) {
   }
 }
 
-/**
- * Resolves Klipy, Tenor, or Giphy share pages into direct .gif URLs using CORS-safe JSON proxies
- */
 async function resolveSharePageToDirectGif(rawUrl) {
   const trimmed = (rawUrl || '').trim();
   if (!trimmed) return { url: '', title: '' };
@@ -1916,7 +2051,6 @@ async function resolveSharePageToDirectGif(rawUrl) {
 
   const fallbackTitle = extractTitleFromGifUrl(trimmed);
 
-  // 1. Direct image asset
   if (
     /^data:image\//i.test(trimmed) ||
     /\.(gif|webp|png|jpe?g|avif)(\?.*)?$/i.test(trimmed) ||
@@ -1927,7 +2061,6 @@ async function resolveSharePageToDirectGif(rawUrl) {
     return res;
   }
 
-  // 2. Synchronous Giphy / Imgur conversion
   const syncNormalized = normalizeDirectGifUrl(trimmed);
   if (syncNormalized !== trimmed) {
     const res = { url: syncNormalized, title: fallbackTitle };
@@ -1935,7 +2068,6 @@ async function resolveSharePageToDirectGif(rawUrl) {
     return res;
   }
 
-  // 3. Scrape page HTML via AllOrigins JSON wrapper (bypasses CORS cleanly)
   try {
     const res = await fetch(`https://api.allorigins.win/get?url=${encodeURIComponent(trimmed)}`);
     if (res.ok) {
@@ -1966,7 +2098,6 @@ async function resolveSharePageToDirectGif(rawUrl) {
     }
   } catch (e) {}
 
-  // 4. Smart Slug Search Fallback via Giphy/Presets (never returns a dead webpage URL)
   if (fallbackTitle && fallbackTitle !== 'Custom Link GIF') {
     const searchHits = await fetchOnlineGifs(fallbackTitle, 1);
     if (searchHits.length > 0) {
@@ -1976,7 +2107,6 @@ async function resolveSharePageToDirectGif(rawUrl) {
     }
   }
 
-  // 5. Guaranteed Direct GIF Fallback so wallpaper is never blank
   const guaranteedFallback = {
     url: PRESET_GIFS.pixel[0].url,
     title: `${fallbackTitle} (GIF)`
@@ -1985,9 +2115,6 @@ async function resolveSharePageToDirectGif(rawUrl) {
   return guaranteedFallback;
 }
 
-/**
- * Queries Giphy Public API + Curated Local Presets (No 403 Tenor v1 errors)
- */
 async function fetchOnlineGifs(query, limit = 24) {
   if (!query || !query.trim()) return [];
   const trimmed = query.trim();
@@ -2025,7 +2152,6 @@ async function fetchOnlineGifs(query, limit = 24) {
     }
   } catch (err) {}
 
-  // Offline / rate-limit fallback: fuzzy match across all local presets
   const lower = trimmed.toLowerCase();
   const allPresets = Object.values(PRESET_GIFS).flat();
   const matched = allPresets.filter(item =>
