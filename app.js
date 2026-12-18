@@ -2,12 +2,12 @@
 // GENTLE NIGHT RAIN - CONTINUOUS AUDIO & NON-STOPPING ALARM ENGINE
 // =========================================================================
 
-// Clear any stale Service Worker caches so updates apply immediately on mobile
+// Clear any stale Service Worker caches so updates apply immediately
 if ('caches' in window) {
   caches.keys().then(keys => keys.forEach(k => caches.delete(k))).catch(() => {});
 }
 
-// --- 1. NATIVE HARDWARE AUDIO PLAYERS (LOCK-SCREEN SAFE) ---
+// --- 1. NATIVE HARDWARE AUDIO PLAYERS (DESKTOP & LOCK-SCREEN SAFE) ---
 let rainPlayer = document.getElementById('rainPlayer')
   || document.getElementById('rainPlayerA')
   || document.getElementById('silentAudioAnchor');
@@ -37,11 +37,10 @@ alarmPlayer.setAttribute('webkit-playsinline', '');
 alarmPlayer.preload = 'auto';
 alarmPlayer.style.display = 'none';
 
-// Keep strong references in memory so Mobile OS Garbage Collector NEVER purges active Blobs
+// Persistent Blob references
 let currentRainBlob = null;
 let currentRainBlobUrl = null;
 let previousRainBlobUrl = null;
-
 let currentAlarmBlob = null;
 let currentAlarmBlobUrl = null;
 let isAudioUnlocked = false;
@@ -58,15 +57,14 @@ function generateSeamlessRainWavBlob(params) {
   const chL = new Float32Array(numSamples);
   const chR = new Float32Array(numSamples);
 
-  const bedNorm = params.bed / 100;
-  const toneHz = params.tone;
-  const foliageNorm = params.isNone ? 0 : (params.foliage / 100);
-  const distNorm = params.distance / 100;
-  const depthNorm = params.depth / 100;
+  const bedNorm = (params.bed || 70) / 100;
+  const toneHz = params.tone || 1000;
+  const foliageNorm = params.isNone ? 0 : ((params.foliage || 70) / 100);
+  const distNorm = (params.distance || 50) / 100;
+  const depthNorm = (params.depth || 50) / 100;
 
   const distAtten = 1.0 - (distNorm * 0.40);
   const masterBoost = 1.35;
-
   const fadeSamples = Math.floor(sr * 1.5);
   const totalGen = numSamples + fadeSamples;
 
@@ -74,8 +72,10 @@ function generateSeamlessRainWavBlob(params) {
   let b0R = 0, b1R = 0, b2R = 0, b3R = 0, lpR = 0, hpR = 0, depthLpR = 0;
 
   const toneAlpha = Math.min(0.88, Math.max(0.08, (2 * Math.PI * toneHz) / (sr + 2 * Math.PI * toneHz)));
-  const hpAlpha = Math.min(0.5, Math.max(0.02, (2 * Math.PI * params.bedHighpassFreq) / (sr + 2 * Math.PI * params.bedHighpassFreq)));
-  const depthAlpha = Math.min(0.5, Math.max(0.02, (2 * Math.PI * params.depthFreq) / (sr + 2 * Math.PI * params.depthFreq)));
+  const hpFreq = params.bedHighpassFreq || 210;
+  const hpAlpha = Math.min(0.5, Math.max(0.02, (2 * Math.PI * hpFreq) / (sr + 2 * Math.PI * hpFreq)));
+  const dFreq = params.depthFreq || 240;
+  const depthAlpha = Math.min(0.5, Math.max(0.02, (2 * Math.PI * dFreq) / (sr + 2 * Math.PI * dFreq)));
 
   const washGain = bedNorm * 0.165;
   const depthGain = depthNorm * 0.185;
@@ -126,7 +126,6 @@ function generateSeamlessRainWavBlob(params) {
     const f0 = startFreq * airDamp;
     const f1 = endFreq * airDamp;
     let phase = 0;
-
     for (let i = 0; i < samples; i++) {
       const idx = (startIdx + i) % numSamples;
       const t = i / sr;
@@ -151,7 +150,6 @@ function generateSeamlessRainWavBlob(params) {
       const startFreq = (680 + Math.random() * 1150) * airDamp;
       const endFreq = startFreq * 0.55;
       let phase = 0;
-
       for (let j = 0; j < len; j++) {
         const idx = (startIdx + j) % numSamples;
         const prog = j / len;
@@ -164,7 +162,7 @@ function generateSeamlessRainWavBlob(params) {
       }
     }
 
-    const activeList = Array.from(params.surfaces);
+    const activeList = Array.from(params.surfaces || []);
     const countScale = activeList.length > 1 ? (1 / Math.sqrt(activeList.length)) : 1.0;
     const baseSurfaceGain = foliageNorm * distAtten * countScale;
 
@@ -177,7 +175,6 @@ function generateSeamlessRainWavBlob(params) {
           const gainL = Math.cos((pan + 1) * Math.PI / 4);
           const gainR = Math.sin((pan + 1) * Math.PI / 4);
           const vel = (0.35 + Math.random() * 0.65) * baseSurfaceGain;
-
           const baseLeaf = 580 + Math.random() * 440;
           addCircularModalStrike(startIdx, baseLeaf, baseLeaf * 0.42, 0.026, 0.145 * vel, gainL, gainR);
 
@@ -223,6 +220,7 @@ function generateSeamlessRainWavBlob(params) {
           const vel = (Math.pow(Math.random(), 1.4) * 0.85 + 0.15) * baseSurfaceGain;
           const glassFreq = 1750 + Math.random() * 1150;
           addCircularModalStrike(startIdx, glassFreq, glassFreq * 0.62, 0.012, 0.135 * vel, gainL, gainR);
+
           const frameFreq = 560 + Math.random() * 300;
           addCircularModalStrike(startIdx, frameFreq, frameFreq * 0.55, 0.018, 0.110 * vel, gainL, gainR);
         }
@@ -296,6 +294,7 @@ function generateSeamlessRainWavBlob(params) {
 
   const headerBuffer = new ArrayBuffer(44);
   const view = new DataView(headerBuffer);
+
   function writeStr(offset, str) {
     for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i));
   }
@@ -332,44 +331,43 @@ function generateSeamlessRainWavBlob(params) {
   for (let r = 0; r < CHAIN_BLOCKS; r++) {
     parts.push(pcmBlob);
   }
-
   return new Blob(parts, { type: 'audio/wav' });
 }
 
-// --- 3. VOLUME DUCKING WITH SAFE MINIMUM FLOOR (NEVER < 0.22 DURING ALARM) ---
+// --- 3. SAFE VOLUME CALCULATION (DUCKING FLOOR >= 0.22) ---
 let weatherEnvelopeScale = 1.0;
-
 function getTargetRainVolume() {
-  const norm = Math.max(0.04, Math.min(1.0, masterSlider.value / 100));
+  const masterVal = masterSlider ? Number(masterSlider.value) : 75;
+  const norm = Math.max(0.04, Math.min(1.0, masterVal / 100));
   const boostedVol = Math.min(1.0, Math.pow(norm, 0.7) * weatherEnvelopeScale);
 
   if (isMaxVolPreview) {
     return Math.max(0.22, boostedVol * 0.22);
   }
-
   if (isAlarmRinging) {
     const swellProgress = getAlarmSwellProgress();
     const duck = Math.max(0.22, 1.0 - swellProgress * 0.78);
     return Math.max(0.22, boostedVol * duck);
   }
-
   return Math.max(0.04, boostedVol);
 }
 
-// --- 4. HARDENED HARDWARE AUDIO WATCHDOGS ---
+// --- 4. HARDENED AUDIO WATCHDOGS (DESKTOP + MOBILE) ---
 let isSwappingRainSource = false;
 
 function ensureRainPlaying() {
   if (!isPlaying || isSwappingRainSource) return;
+
   if (!rainPlayer.src && currentRainBlobUrl) {
     rainPlayer.src = currentRainBlobUrl;
   }
+
   rainPlayer.volume = getTargetRainVolume();
+
   if (rainPlayer.paused || rainPlayer.ended) {
-    if (rainPlayer.ended) {
-      rainPlayer.currentTime = 0;
-    }
-    rainPlayer.play().catch(() => {});
+    if (rainPlayer.ended) rainPlayer.currentTime = 0;
+    const p = rainPlayer.play();
+    if (p !== undefined) p.catch(() => {});
   }
 }
 
@@ -382,7 +380,8 @@ rainPlayer.addEventListener('pause', () => {
 rainPlayer.addEventListener('ended', () => {
   if (isPlaying) {
     rainPlayer.currentTime = 0;
-    rainPlayer.play().catch(() => {});
+    const p = rainPlayer.play();
+    if (p !== undefined) p.catch(() => {});
   }
 });
 
@@ -419,20 +418,25 @@ rainPlayer.addEventListener('timeupdate', () => {
 });
 
 function setupMediaSession() {
-  if ('mediaSession' in navigator) {
-    navigator.mediaSession.metadata = new MediaMetadata({
-      title: 'Gentle Night Rain',
-      artist: 'Continuous Spatial Rain & Smart Alarm',
-      album: 'Ambient Sleep Space'
-    });
+  if (!('mediaSession' in navigator)) return;
+  try {
+    if (typeof MediaMetadata !== 'undefined') {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: 'Gentle Night Rain',
+        artist: 'Continuous Spatial Rain & Smart Alarm',
+        album: 'Ambient Sleep Space'
+      });
+    }
     navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused';
     navigator.mediaSession.setActionHandler('play', () => {
-      if (!isPlaying) powerBtn.click();
+      if (!isPlaying && powerBtn) powerBtn.click();
       else ensureRainPlaying();
     });
     navigator.mediaSession.setActionHandler('pause', () => {
-      if (isPlaying) powerBtn.click();
+      if (isPlaying && powerBtn) powerBtn.click();
     });
+  } catch (err) {
+    // Graceful bypass for desktop browsers with partial MediaSession implementations
   }
 }
 
@@ -445,10 +449,16 @@ function startBackgroundWorkerClock() {
       ensureRainPlaying();
       updateClockAndCheckAlarms();
     };
-  } catch (e) {}
+  } catch (e) {
+    // Fallback: standard interval if Web Worker creation is blocked
+    setInterval(() => {
+      ensureRainPlaying();
+      updateClockAndCheckAlarms();
+    }, 1000);
+  }
 }
 
-// --- 5. MOBILE WAKE LOCK & HAPTICS ---
+// --- 5. WAKE LOCK & HAPTICS ---
 let wakeLockSentinel = null;
 let wakeLockActive = false;
 const wakeLockBtn = document.getElementById('wakeLockBtn');
@@ -458,12 +468,16 @@ async function requestWakeLock() {
     try {
       wakeLockSentinel = await navigator.wakeLock.request('screen');
       wakeLockActive = true;
-      wakeLockBtn.textContent = '⚡ Keep Screen ON';
-      wakeLockBtn.classList.add('active-dark');
+      if (wakeLockBtn) {
+        wakeLockBtn.textContent = '⚡ Keep Screen ON';
+        wakeLockBtn.classList.add('active-dark');
+      }
       wakeLockSentinel.addEventListener('release', () => {
         wakeLockActive = false;
-        wakeLockBtn.textContent = '🔋 Screen Sleep: Allowed';
-        wakeLockBtn.classList.remove('active-dark');
+        if (wakeLockBtn) {
+          wakeLockBtn.textContent = '🔋 Screen Sleep: Allowed';
+          wakeLockBtn.classList.remove('active-dark');
+        }
       });
     } catch (err) {}
   }
@@ -475,14 +489,18 @@ function releaseWakeLock() {
     wakeLockSentinel = null;
   }
   wakeLockActive = false;
-  wakeLockBtn.textContent = '🔋 Screen Sleep: Allowed';
-  wakeLockBtn.classList.remove('active-dark');
+  if (wakeLockBtn) {
+    wakeLockBtn.textContent = '🔋 Screen Sleep: Allowed';
+    wakeLockBtn.classList.remove('active-dark');
+  }
 }
 
-wakeLockBtn.addEventListener('click', () => {
-  if (wakeLockActive) releaseWakeLock();
-  else requestWakeLock();
-});
+if (wakeLockBtn) {
+  wakeLockBtn.addEventListener('click', () => {
+    if (wakeLockActive) releaseWakeLock();
+    else requestWakeLock();
+  });
+}
 
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') {
@@ -544,14 +562,12 @@ const clockTimeEl = document.getElementById('clockTime');
 const clockSecondsEl = document.getElementById('clockSeconds');
 const clockDateEl = document.getElementById('clockDate');
 const clockZoneEl = document.getElementById('clockZone');
-
 const fullscreenOverlay = document.getElementById('fullscreenAlarmOverlay');
 const overlayClockTime = document.getElementById('overlayClockTime');
 const overlaySwellText = document.getElementById('overlaySwellText');
 const overlaySwellFill = document.getElementById('overlaySwellFill');
 const giantSnoozeBtn = document.getElementById('giantSnoozeBtn');
 const giantStopBtn = document.getElementById('giantStopBtn');
-
 const alarmTimeInput = document.getElementById('alarmTimeInput');
 const alarmSoundSelect = document.getElementById('alarmSoundSelect');
 const addAlarmBtn = document.getElementById('addAlarmBtn');
@@ -574,6 +590,7 @@ let alarms = [
 ];
 
 function renderAlarms() {
+  if (!alarmsListEl) return;
   alarmsListEl.innerHTML = '';
   if (alarms.length === 0) {
     alarmsListEl.innerHTML = `<div style="font-size:0.68rem;color:var(--text-muted);text-align:center;padding:5px;">No alarms set</div>`;
@@ -591,7 +608,6 @@ function renderAlarms() {
       const s = String(rem % 60).padStart(2, '0');
       snoozeText = `💤 ${m}:${s}`;
     }
-
     const soundLabel = ALARM_SOUND_PROFILES[a.sound]?.name || 'Chimes';
     row.innerHTML = `
       <div class="alarm-item-left">
@@ -632,24 +648,26 @@ function renderAlarms() {
   });
 }
 
-addAlarmBtn.addEventListener('click', () => {
-  triggerHaptic([40]);
-  const val = alarmTimeInput.value || '07:00';
-  const snd = alarmSoundSelect.value || 'chimes';
-  alarms.push({
-    id: Date.now(),
-    time: val,
-    sound: snd,
-    enabled: true,
-    snoozeUntil: null,
-    lastTriggeredKey: null
+if (addAlarmBtn) {
+  addAlarmBtn.addEventListener('click', () => {
+    triggerHaptic([40]);
+    const val = (alarmTimeInput && alarmTimeInput.value) || '07:00';
+    const snd = (alarmSoundSelect && alarmSoundSelect.value) || 'chimes';
+    alarms.push({
+      id: Date.now(),
+      time: val,
+      sound: snd,
+      enabled: true,
+      snoozeUntil: null,
+      lastTriggeredKey: null
+    });
+    alarms.sort((a, b) => a.time.localeCompare(b.time));
+    renderAlarms();
+    if (!isPlaying && powerBtn) {
+      powerBtn.click();
+    }
   });
-  alarms.sort((a, b) => a.time.localeCompare(b.time));
-  renderAlarms();
-  if (!isPlaying) {
-    powerBtn.click();
-  }
-});
+}
 
 function updateClockAndCheckAlarms() {
   const now = new Date();
@@ -672,11 +690,11 @@ function updateClockAndCheckAlarms() {
     if (shortCode) zoneName = `${detectedZone} (${shortCode})`;
   } catch (e) {}
 
-  clockTimeEl.textContent = currentHM;
-  clockSecondsEl.textContent = secondsStr;
-  clockDateEl.textContent = dateStr;
-  clockZoneEl.textContent = `📍 ${zoneName}`;
-  overlayClockTime.textContent = `${currentHM}:${secondsStr}`;
+  if (clockTimeEl) clockTimeEl.textContent = currentHM;
+  if (clockSecondsEl) clockSecondsEl.textContent = secondsStr;
+  if (clockDateEl) clockDateEl.textContent = dateStr;
+  if (clockZoneEl) clockZoneEl.textContent = `📍 ${zoneName}`;
+  if (overlayClockTime) overlayClockTime.textContent = `${currentHM}:${secondsStr}`;
 
   const minuteKey = `${now.getFullYear()}-${now.getMonth()}-${now.getDate()}-${currentHM}`;
   let needsListRefresh = false;
@@ -701,7 +719,7 @@ function updateClockAndCheckAlarms() {
   if (needsListRefresh) renderAlarms();
 }
 
-// --- 8. PHYSICAL SURFACE & LOCATION DEFINITIONS ---
+// --- 8. PHYSICAL SURFACES & LOCATIONS ---
 let isPlaying = false;
 let isDimmed = false;
 let currentLocation = 'night';
@@ -711,48 +729,13 @@ let weatherCycleTimer = null;
 let currentPhaseIndex = 1;
 
 const SURFACES = {
-  none: {
-    id: 'none',
-    label: '🌌 Open Night Air',
-    hint: 'No Close Surface (Pure Atmospheric Wash)',
-    patterBoost: 0.0
-  },
-  foliage: {
-    id: 'foliage',
-    label: '🌿 Wet Foliage',
-    hint: 'Soft Broadleaf Drips & Canopy Taps',
-    patterBoost: 0.85
-  },
-  puddle: {
-    id: 'puddle',
-    label: '🌊 Forest Puddle',
-    hint: 'Liquid Water Cavity Plops & Ripples',
-    patterBoost: 0.75
-  },
-  glass: {
-    id: 'glass',
-    label: '🪟 Window Glass',
-    hint: 'Soft Damped Pane Ticks (Cozy Room Interior)',
-    patterBoost: 0.90
-  },
-  tin: {
-    id: 'tin',
-    label: '🥫 Roof Tin',
-    hint: 'Resonant Corrugated Metal Overhang Drops',
-    patterBoost: 1.05
-  },
-  stone: {
-    id: 'stone',
-    label: '🪨 Stone Slab',
-    hint: 'Damped Wet Ledge Stone Drops',
-    patterBoost: 0.95
-  },
-  shingles: {
-    id: 'shingles',
-    label: '🪨 Shingles',
-    hint: 'Warm Overhead Slate Shingle & Rafter Thuds',
-    patterBoost: 1.00
-  }
+  none: { id: 'none', label: '🌌 Open Night Air', hint: 'No Close Surface (Pure Atmospheric Wash)' },
+  foliage: { id: 'foliage', label: '🌿 Wet Foliage', hint: 'Soft Broadleaf Drips & Canopy Taps' },
+  puddle: { id: 'puddle', label: '🌊 Forest Puddle', hint: 'Liquid Water Cavity Plops & Ripples' },
+  glass: { id: 'glass', label: '🪟 Window Glass', hint: 'Soft Damped Pane Ticks (Cozy Room Interior)' },
+  tin: { id: 'tin', label: '🥫 Roof Tin', hint: 'Resonant Corrugated Metal Overhang Drops' },
+  stone: { id: 'stone', label: '🪨 Stone Slab', hint: 'Damped Wet Ledge Stone Drops' },
+  shingles: { id: 'shingles', label: '🪨 Shingles', hint: 'Warm Overhead Slate Shingle & Rafter Thuds' }
 };
 
 const LOCATIONS = {
@@ -808,6 +791,7 @@ const distanceSlider = document.getElementById('distanceSlider');
 const depthSlider = document.getElementById('depthVol');
 
 function renderLocationSurfaces() {
+  if (!surfacesGridEl) return;
   const loc = LOCATIONS[currentLocation];
   surfacesGridEl.innerHTML = '';
 
@@ -819,8 +803,8 @@ function renderLocationSurfaces() {
   }
 
   if (currentLocation === 'night' || activeSurfaces.has('none')) {
-    surfaceContextHintEl.textContent = SURFACES.none.hint;
-    dropletControlGroupEl.classList.add('disabled-group');
+    if (surfaceContextHintEl) surfaceContextHintEl.textContent = SURFACES.none.hint;
+    if (dropletControlGroupEl) dropletControlGroupEl.classList.add('disabled-group');
     const pill = document.createElement('div');
     pill.className = 'surface-none-pill';
     pill.textContent = '🌌 Open Night Sky — Pure distant rain wash (No surface impacts)';
@@ -828,7 +812,7 @@ function renderLocationSurfaces() {
     return;
   }
 
-  dropletControlGroupEl.classList.remove('disabled-group');
+  if (dropletControlGroupEl) dropletControlGroupEl.classList.remove('disabled-group');
 
   if (loc.multiSelect) {
     const activeNames = Array.from(activeSurfaces).map(k => {
@@ -839,12 +823,14 @@ function renderLocationSurfaces() {
       }
       return SURFACES[k]?.label || k;
     });
-    surfaceContextHintEl.textContent = activeSurfaces.size > 1
-      ? `Blend (${activeSurfaces.size} Active): ${activeNames.join(' + ')}`
-      : (SURFACES[Array.from(activeSurfaces)[0]]?.hint + ' (Multi-select enabled)');
+    if (surfaceContextHintEl) {
+      surfaceContextHintEl.textContent = activeSurfaces.size > 1
+        ? `Blend (${activeSurfaces.size} Active): ${activeNames.join(' + ')}`
+        : (SURFACES[Array.from(activeSurfaces)[0]]?.hint + ' (Multi-select enabled)');
+    }
   } else {
     const activeKey = Array.from(activeSurfaces)[0] || loc.defaultSurfaces[0];
-    surfaceContextHintEl.textContent = SURFACES[activeKey]?.hint || '';
+    if (surfaceContextHintEl) surfaceContextHintEl.textContent = SURFACES[activeKey]?.hint || '';
   }
 
   loc.allowedSurfaces.forEach(surfKey => {
@@ -869,9 +855,7 @@ function renderLocationSurfaces() {
       triggerHaptic([30]);
       if (loc.multiSelect) {
         if (activeSurfaces.has(surfKey)) {
-          if (activeSurfaces.size > 1) {
-            activeSurfaces.delete(surfKey);
-          }
+          if (activeSurfaces.size > 1) activeSurfaces.delete(surfKey);
         } else {
           activeSurfaces.add(surfKey);
         }
@@ -881,20 +865,24 @@ function renderLocationSurfaces() {
       renderLocationSurfaces();
       rebuildRainTrackNow(true);
     });
-
     surfacesGridEl.appendChild(btn);
   });
 }
 
-// --- 9. SAFE TRACK BUILDER (LOCK-SCREEN & BLOB PROTECTED) ---
+// --- 9. SAFE TRACK BUILDER (LOCK-SCREEN & LAPTOP-SAFE) ---
 function updateUiLabelsOnly() {
   const isNone = activeSurfaces.has('none') || activeSurfaces.size === 0;
-  document.getElementById('val-master').textContent = `${masterSlider.value}%`;
-  document.getElementById('val-bed').textContent = `${bedSlider.value}%`;
-  document.getElementById('val-tone').textContent = `${toneSlider.value} Hz`;
-  document.getElementById('val-foliage').textContent = isNone ? 'OFF' : `${foliageSlider.value}%`;
-  document.getElementById('val-distance').textContent = `${distanceSlider.value}%`;
-  document.getElementById('val-depth').textContent = `${depthSlider.value}%`;
+  const setEl = (id, val) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = val;
+  };
+
+  if (masterSlider) setEl('val-master', `${masterSlider.value}%`);
+  if (bedSlider) setEl('val-bed', `${bedSlider.value}%`);
+  if (toneSlider) setEl('val-tone', `${toneSlider.value} Hz`);
+  if (foliageSlider) setEl('val-foliage', isNone ? 'OFF' : `${foliageSlider.value}%`);
+  if (distanceSlider) setEl('val-distance', `${distanceSlider.value}%`);
+  if (depthSlider) setEl('val-depth', `${depthSlider.value}%`);
 
   if (rainPlayer) {
     rainPlayer.volume = getTargetRainVolume();
@@ -903,22 +891,21 @@ function updateUiLabelsOnly() {
 
 function rebuildRainTrackNow(fromUserOrVisibleAction = false) {
   updateUiLabelsOnly();
-
   if (isPlaying && document.visibilityState === 'hidden' && !fromUserOrVisibleAction) {
     pendingHiddenRebuild = true;
     return;
   }
 
   const isNone = activeSurfaces.has('none') || activeSurfaces.size === 0;
-  const loc = LOCATIONS[currentLocation];
+  const loc = LOCATIONS[currentLocation] || LOCATIONS.night;
 
   const wavBlob = generateSeamlessRainWavBlob({
-    master: Number(masterSlider.value),
-    bed: Number(bedSlider.value),
-    tone: Number(toneSlider.value),
-    foliage: Number(foliageSlider.value),
-    distance: Number(distanceSlider.value),
-    depth: Number(depthSlider.value),
+    master: masterSlider ? Number(masterSlider.value) : 75,
+    bed: bedSlider ? Number(bedSlider.value) : loc.bed,
+    tone: toneSlider ? Number(toneSlider.value) : loc.tone,
+    foliage: foliageSlider ? Number(foliageSlider.value) : loc.foliage,
+    distance: distanceSlider ? Number(distanceSlider.value) : loc.distance,
+    depth: depthSlider ? Number(depthSlider.value) : loc.depth,
     isNone: isNone,
     surfaces: activeSurfaces,
     bedHighpassFreq: loc.bedHighpassFreq,
@@ -945,7 +932,6 @@ function rebuildRainTrackNow(fromUserOrVisibleAction = false) {
         isSwappingRainSource = false;
       }).catch(err => {
         isSwappingRainSource = false;
-        console.warn('Play retry needed:', err);
         setTimeout(ensureRainPlaying, 80);
       });
     } else {
@@ -1006,6 +992,7 @@ function buildAlarmLoopWavBlob(profile) {
 
   const header = new ArrayBuffer(44);
   const view = new DataView(header);
+
   function writeStr(o, s) {
     for (let i = 0; i < s.length; i++) view.setUint8(o + i, s.charCodeAt(i));
   }
@@ -1051,7 +1038,8 @@ function getAlarmSwellProgress() {
 }
 
 function primeAlarmPlayerForLockScreen() {
-  const defaultProfile = ALARM_SOUND_PROFILES[alarmSoundSelect.value] || ALARM_SOUND_PROFILES.chimes;
+  const selectedSound = (alarmSoundSelect && alarmSoundSelect.value) || 'chimes';
+  const defaultProfile = ALARM_SOUND_PROFILES[selectedSound] || ALARM_SOUND_PROFILES.chimes;
   if (!currentAlarmBlobUrl) {
     currentAlarmBlob = buildAlarmLoopWavBlob(defaultProfile);
     currentAlarmBlobUrl = URL.createObjectURL(currentAlarmBlob);
@@ -1059,11 +1047,14 @@ function primeAlarmPlayerForLockScreen() {
   }
   if (!isAudioUnlocked) {
     alarmPlayer.volume = 0.01;
-    alarmPlayer.play().then(() => {
-      alarmPlayer.pause();
-      alarmPlayer.currentTime = 0;
-      isAudioUnlocked = true;
-    }).catch(() => {});
+    const p = alarmPlayer.play();
+    if (p !== undefined) {
+      p.then(() => {
+        alarmPlayer.pause();
+        alarmPlayer.currentTime = 0;
+        isAudioUnlocked = true;
+      }).catch(() => {});
+    }
   }
 }
 
@@ -1073,7 +1064,6 @@ function startHardwareAlarmLoop(soundKey, swellSeconds) {
   const oldAlarmUrl = currentAlarmBlobUrl;
   currentAlarmBlob = wavBlob;
   currentAlarmBlobUrl = URL.createObjectURL(wavBlob);
-
   alarmPlayer.src = currentAlarmBlobUrl;
   alarmPlayer.loop = true;
 
@@ -1084,10 +1074,11 @@ function startHardwareAlarmLoop(soundKey, swellSeconds) {
   }
 
   clearInterval(alarmSwellTimer);
-
   if (swellSeconds > 0) {
     alarmPlayer.volume = 0.02;
-    alarmPlayer.play().catch(() => {});
+    const p = alarmPlayer.play();
+    if (p !== undefined) p.catch(() => {});
+
     const startMs = Date.now();
     alarmSwellTimer = setInterval(() => {
       const prog = Math.min(1.0, (Date.now() - startMs) / (swellSeconds * 1000));
@@ -1100,7 +1091,8 @@ function startHardwareAlarmLoop(soundKey, swellSeconds) {
     }, 250);
   } else {
     alarmPlayer.volume = 1.0;
-    alarmPlayer.play().catch(() => {});
+    const p = alarmPlayer.play();
+    if (p !== undefined) p.catch(() => {});
     if (rainPlayer) {
       rainPlayer.volume = getTargetRainVolume();
       ensureRainPlaying();
@@ -1119,8 +1111,10 @@ function stopHardwareAlarmLoop() {
 function stopMaxVolPreview() {
   isMaxVolPreview = false;
   clearTimeout(maxVolTimeout);
-  testMaxVolBtn.classList.remove('active-max');
-  testMaxVolBtn.textContent = '🔊 Max Vol';
+  if (testMaxVolBtn) {
+    testMaxVolBtn.classList.remove('active-max');
+    testMaxVolBtn.textContent = '🔊 Max Vol';
+  }
   if (!isAlarmRinging) {
     stopHardwareAlarmLoop();
     if (rainPlayer && isPlaying) {
@@ -1130,35 +1124,38 @@ function stopMaxVolPreview() {
   }
 }
 
-testMaxVolBtn.addEventListener('click', () => {
-  triggerHaptic([60]);
-  if (isMaxVolPreview) {
-    stopMaxVolPreview();
-    return;
-  }
-  if (isAlarmRinging) stopRingingChimes();
-  isMaxVolPreview = true;
-  testMaxVolBtn.classList.add('active-max');
-  testMaxVolBtn.textContent = '⏹ Stop Max';
-  const snd = alarmSoundSelect.value || 'chimes';
-  startHardwareAlarmLoop(snd, 0);
-  maxVolTimeout = setTimeout(() => {
-    if (isMaxVolPreview) stopMaxVolPreview();
-  }, 8000);
-});
+if (testMaxVolBtn) {
+  testMaxVolBtn.addEventListener('click', () => {
+    triggerHaptic([60]);
+    if (isMaxVolPreview) {
+      stopMaxVolPreview();
+      return;
+    }
+    if (isAlarmRinging) stopRingingChimes();
+    isMaxVolPreview = true;
+    testMaxVolBtn.classList.add('active-max');
+    testMaxVolBtn.textContent = '⏹ Stop Max';
+    const snd = (alarmSoundSelect && alarmSoundSelect.value) || 'chimes';
+    startHardwareAlarmLoop(snd, 0);
+    maxVolTimeout = setTimeout(() => {
+      if (isMaxVolPreview) stopMaxVolPreview();
+    }, 8000);
+  });
+}
 
 function startGentleAlarm(alarmId = null, soundKey = null) {
   if (isAlarmRinging) return;
   if (isMaxVolPreview) stopMaxVolPreview();
   requestWakeLock();
   triggerHaptic([120, 60, 120]);
+
   isAlarmRinging = true;
   activeRingingAlarmId = alarmId;
-  activeRingingSound = soundKey || alarmSoundSelect.value || 'chimes';
+  activeRingingSound = soundKey || (alarmSoundSelect && alarmSoundSelect.value) || 'chimes';
   alarmStartTimeMs = Date.now();
-  fullscreenOverlay.classList.add('active');
-  startHardwareAlarmLoop(activeRingingSound, SWELL_DURATION_SECONDS);
 
+  if (fullscreenOverlay) fullscreenOverlay.classList.add('active');
+  startHardwareAlarmLoop(activeRingingSound, SWELL_DURATION_SECONDS);
   ensureRainPlaying();
 
   const soundObj = ALARM_SOUND_PROFILES[activeRingingSound] || ALARM_SOUND_PROFILES.chimes;
@@ -1166,8 +1163,8 @@ function startGentleAlarm(alarmId = null, soundKey = null) {
     const prog = getAlarmSwellProgress();
     const pct = Math.max(2, Math.round(prog * 100));
     const rainPct = Math.max(22, Math.round((1.0 - prog * 0.78) * 100));
-    overlaySwellText.textContent = `✨ ${soundObj.name}: ${pct}% | 🌧️ Rain: ${rainPct}%`;
-    overlaySwellFill.style.width = `${pct}%`;
+    if (overlaySwellText) overlaySwellText.textContent = `✨ ${soundObj.name}: ${pct}% | 🌧️ Rain: ${rainPct}%`;
+    if (overlaySwellFill) overlaySwellFill.style.width = `${pct}%`;
   }, 250);
 }
 
@@ -1175,43 +1172,46 @@ function stopRingingChimes() {
   isAlarmRinging = false;
   clearInterval(swellUiInterval);
   stopHardwareAlarmLoop();
-  fullscreenOverlay.classList.remove('active');
-  overlaySwellFill.style.width = '2%';
-
+  if (fullscreenOverlay) fullscreenOverlay.classList.remove('active');
+  if (overlaySwellFill) overlaySwellFill.style.width = '2%';
   if (rainPlayer && isPlaying) {
     rainPlayer.volume = getTargetRainVolume();
     ensureRainPlaying();
   }
 }
 
-giantSnoozeBtn.addEventListener('click', () => {
-  triggerHaptic([70, 40, 70]);
-  const targetId = activeRingingAlarmId;
-  stopRingingChimes();
-  const targetAlarm = alarms.find(a => a.id === targetId) || alarms[0];
-  if (targetAlarm) {
-    targetAlarm.enabled = true;
-    targetAlarm.snoozeUntil = Date.now() + 5 * 60 * 1000;
-  }
-  renderAlarms();
-});
+if (giantSnoozeBtn) {
+  giantSnoozeBtn.addEventListener('click', () => {
+    triggerHaptic([70, 40, 70]);
+    const targetId = activeRingingAlarmId;
+    stopRingingChimes();
+    const targetAlarm = alarms.find(a => a.id === targetId) || alarms[0];
+    if (targetAlarm) {
+      targetAlarm.enabled = true;
+      targetAlarm.snoozeUntil = Date.now() + 5 * 60 * 1000;
+    }
+    renderAlarms();
+  });
+}
 
-giantStopBtn.addEventListener('click', () => {
-  triggerHaptic([140]);
-  const targetId = activeRingingAlarmId;
-  stopRingingChimes();
-  const targetAlarm = alarms.find(a => a.id === targetId);
-  if (targetAlarm) {
-    targetAlarm.snoozeUntil = null;
-  }
-  renderAlarms();
-});
+if (giantStopBtn) {
+  giantStopBtn.addEventListener('click', () => {
+    triggerHaptic([140]);
+    const targetId = activeRingingAlarmId;
+    stopRingingChimes();
+    const targetAlarm = alarms.find(a => a.id === targetId);
+    if (targetAlarm) targetAlarm.snoozeUntil = null;
+    renderAlarms();
+  });
+}
 
-testAlarmBtn.addEventListener('click', () => {
-  startGentleAlarm(alarms[0]?.id || null, alarmSoundSelect.value);
-});
+if (testAlarmBtn) {
+  testAlarmBtn.addEventListener('click', () => {
+    startGentleAlarm(alarms[0]?.id || null, alarmSoundSelect ? alarmSoundSelect.value : 'chimes');
+  });
+}
 
-// --- 11. WEATHER SCENARIO MODIFIERS (LOCK-SCREEN SAFE) ---
+// --- 11. WEATHER SCENARIO MODIFIERS ---
 const WEATHER_MODIFIERS = [
   { name: 'Passing Drizzle', bedScale: 0.65, toneScale: 0.85, dropScale: 0.70, depthScale: 0.75, volScale: 0.82, duration: 45000 },
   { name: 'Steady Shower', bedScale: 1.00, toneScale: 1.00, dropScale: 1.00, depthScale: 1.00, volScale: 1.00, duration: 60000 },
@@ -1224,7 +1224,7 @@ function runWeatherCycle() {
   const baseLoc = LOCATIONS[currentLocation];
   currentPhaseIndex = (currentPhaseIndex + 1 + Math.floor(Math.random() * 2)) % WEATHER_MODIFIERS.length;
   const mod = WEATHER_MODIFIERS[currentPhaseIndex];
-  phaseLabel.textContent = `${mod.name}`;
+  if (phaseLabel) phaseLabel.textContent = `${mod.name}`;
 
   const targetBed = Math.min(100, Math.max(30, Math.round(baseLoc.bed * mod.bedScale)));
   const targetTone = Math.min(3000, Math.max(400, Math.round(baseLoc.tone * mod.toneScale)));
@@ -1233,13 +1233,14 @@ function runWeatherCycle() {
     : Math.min(100, Math.max(20, Math.round(baseLoc.foliage * mod.dropScale)));
   const targetDepth = Math.min(100, Math.max(15, Math.round(baseLoc.depth * mod.depthScale)));
 
-  bedSlider.value = targetBed;
-  toneSlider.value = targetTone;
-  foliageSlider.value = targetDrop;
-  depthSlider.value = targetDepth;
-  weatherEnvelopeScale = mod.volScale;
+  if (bedSlider) bedSlider.value = targetBed;
+  if (toneSlider) toneSlider.value = targetTone;
+  if (foliageSlider) foliageSlider.value = targetDrop;
+  if (depthSlider) depthSlider.value = targetDepth;
 
+  weatherEnvelopeScale = mod.volScale;
   updateUiLabelsOnly();
+
   if (document.visibilityState === 'visible') {
     rebuildRainTrackNow(false);
   } else {
@@ -1251,33 +1252,37 @@ function runWeatherCycle() {
 }
 
 // --- 12. UI EVENT LISTENERS ---
-powerBtn.addEventListener('click', () => {
-  triggerHaptic([50]);
-  if (isPlaying) {
-    isPlaying = false;
-    rainPlayer.pause();
-    powerBtn.textContent = '▶ Start';
-    powerBtn.classList.remove('active');
-    releaseWakeLock();
-    setupMediaSession();
-  } else {
-    isPlaying = true;
-    primeAlarmPlayerForLockScreen();
-    if (!currentRainBlobUrl || !rainPlayer.src) {
-      rebuildRainTrackNow(true);
-    }
-    rainPlayer.volume = getTargetRainVolume();
-    rainPlayer.play().then(() => {
-      powerBtn.textContent = '⏹ Pause';
-      powerBtn.classList.add('active');
-      requestWakeLock();
+if (powerBtn) {
+  powerBtn.addEventListener('click', () => {
+    triggerHaptic([50]);
+    if (isPlaying) {
+      isPlaying = false;
+      rainPlayer.pause();
+      powerBtn.textContent = '▶ Start';
+      powerBtn.classList.remove('active');
+      releaseWakeLock();
       setupMediaSession();
-    }).catch(err => {
-      console.warn('Playback gesture retry:', err);
-      rebuildRainTrackNow(true);
-    });
-  }
-});
+    } else {
+      isPlaying = true;
+      primeAlarmPlayerForLockScreen();
+      if (!currentRainBlobUrl || !rainPlayer.src) {
+        rebuildRainTrackNow(true);
+      }
+      rainPlayer.volume = getTargetRainVolume();
+      const p = rainPlayer.play();
+      if (p !== undefined) {
+        p.then(() => {
+          powerBtn.textContent = '⏹ Pause';
+          powerBtn.classList.add('active');
+          requestWakeLock();
+          setupMediaSession();
+        }).catch(err => {
+          rebuildRainTrackNow(true);
+        });
+      }
+    }
+  });
+}
 
 document.querySelectorAll('.loc-btn').forEach(btn => {
   btn.addEventListener('click', () => {
@@ -1294,76 +1299,80 @@ document.querySelectorAll('.loc-btn').forEach(btn => {
       runWeatherCycle();
     } else {
       weatherEnvelopeScale = 1.0;
-      phaseLabel.textContent = `Steady (${loc.name})`;
-      bedSlider.value = loc.bed;
-      toneSlider.value = loc.tone;
-      foliageSlider.value = loc.foliage;
-      distanceSlider.value = loc.distance;
-      depthSlider.value = loc.depth;
+      if (phaseLabel) phaseLabel.textContent = `Steady (${loc.name})`;
+      if (bedSlider) bedSlider.value = loc.bed;
+      if (toneSlider) toneSlider.value = loc.tone;
+      if (foliageSlider) foliageSlider.value = loc.foliage;
+      if (distanceSlider) distanceSlider.value = loc.distance;
+      if (depthSlider) depthSlider.value = loc.depth;
       rebuildRainTrackNow(true);
     }
   });
 });
 
-natureToggleBtn.addEventListener('click', () => {
-  triggerHaptic([40]);
-  isNaturalCycle = !isNaturalCycle;
-  natureToggleBtn.classList.toggle('active', isNaturalCycle);
-  statusDot.classList.toggle('pulsing', isNaturalCycle);
-  natureToggleBtn.textContent = isNaturalCycle ? '🌱 Cycle: ON' : '🌱 Cycle: OFF';
-  clearTimeout(weatherCycleTimer);
-  if (isNaturalCycle) {
-    if (!isPlaying) powerBtn.click();
-    runWeatherCycle();
-  } else {
-    weatherEnvelopeScale = 1.0;
+if (natureToggleBtn) {
+  natureToggleBtn.addEventListener('click', () => {
+    triggerHaptic([40]);
+    isNaturalCycle = !isNaturalCycle;
+    natureToggleBtn.classList.toggle('active', isNaturalCycle);
+    if (statusDot) statusDot.classList.toggle('pulsing', isNaturalCycle);
+    natureToggleBtn.textContent = isNaturalCycle ? '🌱 Cycle: ON' : '🌱 Cycle: OFF';
+    clearTimeout(weatherCycleTimer);
+    if (isNaturalCycle) {
+      if (!isPlaying && powerBtn) powerBtn.click();
+      runWeatherCycle();
+    } else {
+      weatherEnvelopeScale = 1.0;
+      updateUiLabelsOnly();
+      if (phaseLabel) phaseLabel.textContent = `Steady (${LOCATIONS[currentLocation].name})`;
+    }
+  });
+}
+
+if (dimModeBtn) {
+  dimModeBtn.addEventListener('click', () => {
+    triggerHaptic([30]);
+    isDimmed = !isDimmed;
+    if (synthPanel) synthPanel.classList.toggle('dimmed', isDimmed);
+    dimModeBtn.textContent = isDimmed ? '🕶️ Dim: ON (Tap to show)' : '🕶️ Screen Dim: OFF';
+    dimModeBtn.classList.toggle('active-dark', isDimmed);
+  });
+}
+
+if (synthPanel) {
+  synthPanel.addEventListener('click', (e) => {
+    if (isDimmed && e.target === synthPanel && dimModeBtn) {
+      dimModeBtn.click();
+    }
+  });
+}
+
+if (masterSlider) {
+  masterSlider.addEventListener('input', () => {
     updateUiLabelsOnly();
-    phaseLabel.textContent = `Steady (${LOCATIONS[currentLocation].name})`;
-  }
-});
-
-dimModeBtn.addEventListener('click', () => {
-  triggerHaptic([30]);
-  isDimmed = !isDimmed;
-  synthPanel.classList.toggle('dimmed', isDimmed);
-  dimModeBtn.textContent = isDimmed ? '🕶️ Dim: ON (Tap to show)' : '🕶️ Screen Dim: OFF';
-  dimModeBtn.classList.toggle('active-dark', isDimmed);
-});
-
-synthPanel.addEventListener('click', (e) => {
-  if (isDimmed && e.target === synthPanel) {
-    dimModeBtn.click();
-  }
-});
-
-masterSlider.addEventListener('input', () => {
-  updateUiLabelsOnly();
-});
+  });
+}
 
 [bedSlider, toneSlider, foliageSlider, distanceSlider, depthSlider].forEach(el => {
-  el.addEventListener('input', () => {
-    if (isNaturalCycle) {
-      isNaturalCycle = false;
-      weatherEnvelopeScale = 1.0;
-      clearTimeout(weatherCycleTimer);
-      natureToggleBtn.classList.remove('active');
-      statusDot.classList.remove('pulsing');
-      natureToggleBtn.textContent = '🌱 Cycle: OFF';
-      phaseLabel.textContent = 'Custom Mix';
-    }
-    updateParameters();
-  });
+  if (el) {
+    el.addEventListener('input', () => {
+      if (isNaturalCycle) {
+        isNaturalCycle = false;
+        weatherEnvelopeScale = 1.0;
+        clearTimeout(weatherCycleTimer);
+        if (natureToggleBtn) {
+          natureToggleBtn.classList.remove('active');
+          natureToggleBtn.textContent = '🌱 Cycle: OFF';
+        }
+        if (statusDot) statusDot.classList.remove('pulsing');
+        if (phaseLabel) phaseLabel.textContent = 'Custom Mix';
+      }
+      updateParameters();
+    });
+  }
 });
 
-// Initialize core engine
-setInterval(updateClockAndCheckAlarms, 1000);
-startBackgroundWorkerClock();
-renderAlarms();
-updateClockAndCheckAlarms();
-renderLocationSurfaces();
-rebuildRainTrackNow(true);
-
-// --- 13. UNIFIED MULTI-THEME ENGINE & CANVAS RAIN VISUALIZER ---
+// --- 13. UNIFIED THEME ENGINE & CANVAS RAIN VISUALIZER ---
 const THEME_CONFIGS = {
   midnight: {
     metaColor: '#070a12',
@@ -1462,7 +1471,6 @@ try {
   currentTheme = localStorage.getItem('gnr_theme') || 'midnight';
 } catch (e) {}
 
-// Auto-inject theme selector bar into synthPanel if missing in index.html
 function ensureThemeBarExists() {
   if (!document.getElementById('themeSelector') && synthPanel) {
     const headerEl = synthPanel.querySelector('.header');
@@ -1491,14 +1499,12 @@ function applyTheme(themeKey) {
   if (!THEME_CONFIGS[themeKey]) themeKey = 'midnight';
   currentTheme = themeKey;
   const cfg = THEME_CONFIGS[themeKey];
-
   document.documentElement.setAttribute('data-theme', themeKey);
   if (document.body) {
     document.body.setAttribute('data-theme', themeKey);
     document.body.style.backgroundColor = cfg.cssVars['--bg-dark'];
   }
 
-  // Apply CSS custom properties directly onto :root so it works even with cached style.css
   Object.entries(cfg.cssVars).forEach(([prop, val]) => {
     document.documentElement.style.setProperty(prop, val);
   });
@@ -1535,72 +1541,76 @@ document.addEventListener('click', (e) => {
 
 applyTheme(currentTheme);
 
-// Single Unified Canvas Rain Visualizer
+// Canvas Visualizer
 const canvas = document.getElementById('rainCanvas');
-const ctx = canvas.getContext('2d');
+const ctx = canvas ? canvas.getContext('2d') : null;
 let drops = [];
 
 function resizeCanvas() {
+  if (!canvas) return;
   canvas.width = window.innerWidth;
   canvas.height = window.innerHeight;
 }
-window.addEventListener('resize', resizeCanvas);
-resizeCanvas();
 
-const dropCount = window.innerWidth < 600 ? 110 : 200;
-for (let i = 0; i < dropCount; i++) {
-  drops.push({
-    x: Math.random() * canvas.width,
-    y: Math.random() * canvas.height,
-    length: 7 + Math.random() * 12,
-    speed: 4 + Math.random() * 5,
-    alpha: 0.08 + Math.random() * 0.16,
-    colorIdx: i
-  });
-}
+if (canvas && ctx) {
+  window.addEventListener('resize', resizeCanvas);
+  resizeCanvas();
 
-function animateNightRain() {
-  if (document.visibilityState === 'visible') {
-    const themeCfg = THEME_CONFIGS[currentTheme] || THEME_CONFIGS.midnight;
-    ctx.fillStyle = themeCfg.canvasBg;
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
+  const dropCount = window.innerWidth < 600 ? 110 : 200;
+  for (let i = 0; i < dropCount; i++) {
+    drops.push({
+      x: Math.random() * canvas.width,
+      y: Math.random() * canvas.height,
+      length: 7 + Math.random() * 12,
+      speed: 4 + Math.random() * 5,
+      alpha: 0.08 + Math.random() * 0.16,
+      colorIdx: i
+    });
+  }
 
-    const baseIntensity = isPlaying ? (Number(bedSlider.value) / 100) : 0.2;
-    const duckFactor = (isAlarmRinging || isMaxVolPreview)
-      ? Math.max(0.22, 1.0 - (getAlarmSwellProgress() * 0.78))
-      : 1.0;
-    const intensity = baseIntensity * duckFactor;
-    const activeCount = Math.floor(drops.length * intensity);
+  function animateNightRain() {
+    if (document.visibilityState === 'visible') {
+      const themeCfg = THEME_CONFIGS[currentTheme] || THEME_CONFIGS.midnight;
+      ctx.fillStyle = themeCfg.canvasBg;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-    for (let i = 0; i < activeCount; i++) {
-      const d = drops[i];
-      const rgb = (isAlarmRinging || isMaxVolPreview)
-        ? themeCfg.alarmColor
-        : themeCfg.dropColors[d.colorIdx % themeCfg.dropColors.length];
+      const bedVal = bedSlider ? Number(bedSlider.value) : 70;
+      const baseIntensity = isPlaying ? (bedVal / 100) : 0.2;
+      const duckFactor = (isAlarmRinging || isMaxVolPreview)
+        ? Math.max(0.22, 1.0 - (getAlarmSwellProgress() * 0.78))
+        : 1.0;
+      const intensity = baseIntensity * duckFactor;
+      const activeCount = Math.floor(drops.length * intensity);
 
-      const alphaVal = (isAlarmRinging || isMaxVolPreview)
-        ? d.alpha * 0.9
-        : d.alpha * (0.55 + intensity * 0.75);
+      for (let i = 0; i < activeCount; i++) {
+        const d = drops[i];
+        const rgb = (isAlarmRinging || isMaxVolPreview)
+          ? themeCfg.alarmColor
+          : themeCfg.dropColors[d.colorIdx % themeCfg.dropColors.length];
+        const alphaVal = (isAlarmRinging || isMaxVolPreview)
+          ? d.alpha * 0.9
+          : d.alpha * (0.55 + intensity * 0.75);
 
-      ctx.strokeStyle = `rgba(${rgb}, ${alphaVal})`;
-      ctx.lineWidth = (currentLocation === 'window' || currentTheme === 'capri') ? 1.35 : 1;
-      ctx.beginPath();
-      ctx.moveTo(d.x, d.y);
-      ctx.lineTo(d.x, d.y + d.length * (0.7 + intensity * 0.5));
-      ctx.stroke();
+        ctx.strokeStyle = `rgba(${rgb}, ${alphaVal})`;
+        ctx.lineWidth = (currentLocation === 'window' || currentTheme === 'capri') ? 1.35 : 1;
+        ctx.beginPath();
+        ctx.moveTo(d.x, d.y);
+        ctx.lineTo(d.x, d.y + d.length * (0.7 + intensity * 0.5));
+        ctx.stroke();
 
-      d.y += d.speed * (0.7 + intensity * 0.6);
-      if (d.y > canvas.height) {
-        d.y = -20;
-        d.x = Math.random() * canvas.width;
+        d.y += d.speed * (0.7 + intensity * 0.6);
+        if (d.y > canvas.height) {
+          d.y = -20;
+          d.x = Math.random() * canvas.width;
+        }
       }
     }
+    requestAnimationFrame(animateNightRain);
   }
-  requestAnimationFrame(animateNightRain);
+  animateNightRain();
 }
-animateNightRain();
 
-// --- 14. PWA SERVICE WORKER & ONE-TAP APP INSTALLER ---
+// --- 14. PWA SERVICE WORKER & ONE-TAP INSTALLER ---
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('./sw.js').catch(() => {});
@@ -1630,3 +1640,14 @@ window.addEventListener('appinstalled', () => {
   if (installAppBtn) installAppBtn.style.display = 'none';
   deferredInstallPrompt = null;
 });
+
+// --- 15. SECURE INITIALIZATION ---
+// Initialize UI state first, then build the initial WAV buffer without forced autoplay
+renderAlarms();
+updateClockAndCheckAlarms();
+renderLocationSurfaces();
+updateUiLabelsOnly();
+startBackgroundWorkerClock();
+
+// Build the initial buffer quietly (does not call .play() until the user clicks Start)
+rebuildRainTrackNow(false);
