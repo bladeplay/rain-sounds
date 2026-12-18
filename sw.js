@@ -1,4 +1,5 @@
-const CACHE_NAME = 'night-rain-v4-4hr';
+const CACHE_NAME = 'night-rain-v5-spatial';
+
 const ASSETS = [
   './',
   './index.html',
@@ -23,15 +24,38 @@ self.addEventListener('activate', (event) => {
   self.clients.claim();
 });
 
-// Network-First strategy so code updates always take effect immediately
+// Network-First strategy with hard-bypass for external APIs, CDNs, and CORS proxies
 self.addEventListener('fetch', (event) => {
+  const requestUrl = new URL(event.request.url);
+
+  // 1. Never intercept external domains (AllOrigins, Giphy, Klipy, Unsplash, etc.)
+  if (requestUrl.origin !== self.location.origin) {
+    return;
+  }
+
+  // 2. Never intercept non-GET or non-HTTP requests (e.g., chrome-extension://, blob:, data:)
+  if (event.request.method !== 'GET' || !requestUrl.protocol.startsWith('http')) {
+    return;
+  }
+
+  // 3. Network-First strategy for local app files with safe fallback
   event.respondWith(
     fetch(event.request)
       .then((response) => {
-        const clone = response.clone();
-        caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+        if (response && response.status === 200 && response.type === 'basic') {
+          const clone = response.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+        }
         return response;
       })
-      .catch(() => caches.match(event.request))
+      .catch(() => {
+        return caches.match(event.request).then((cachedResponse) => {
+          if (cachedResponse) return cachedResponse;
+          return new Response('Offline / Not Found', {
+            status: 404,
+            statusText: 'Not Found'
+          });
+        });
+      })
   );
 });
