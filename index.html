@@ -194,23 +194,38 @@
     </div>
   </div>
 
-  <!-- DISCORD-STYLE GIF WALLPAPER & FAVORITES MODAL -->
+  <!-- DISCORD-STYLE GIF WALLPAPER, LIVE SEARCH & FAVORITES MODAL -->
   <div id="gifModal" class="gif-modal" aria-hidden="true">
     <div class="gif-modal-backdrop" id="gifModalBackdrop"></div>
     <div class="gif-modal-sheet">
       <div class="gif-modal-header">
         <div class="gif-modal-title">
           <span>🖼️ Ambient GIF Wallpaper</span>
-          <span class="gif-modal-subtitle">Select a preset, favorite ❤️, or paste any direct GIF/image link</span>
+          <span class="gif-modal-subtitle">Search online GIFs, pick a preset, upload a file, or paste a direct link</span>
         </div>
         <button type="button" class="gif-modal-close" id="closeGifModalBtn">✕</button>
       </div>
 
-      <!-- Custom URL Importer -->
+      <!-- Discord-Style Instant Search Bar -->
+      <div class="gif-search-wrapper">
+        <span class="search-icon">🔍</span>
+        <input
+          type="text"
+          id="gifSearchInput"
+          placeholder="Search GIFs (e.g. anime rain, cyberpunk, lofi, pixel)..."
+          autocomplete="off"
+          spellcheck="false"
+        >
+        <button type="button" id="clearGifSearchBtn" class="clear-search-btn" style="display:none;" title="Clear Search">✕</button>
+      </div>
+
+      <!-- Custom URL Importer & Local File Upload -->
       <div class="gif-url-importer">
-        <input type="url" id="customGifInput" placeholder="Paste GIF/WebP/Image URL (https://...)" autocomplete="off">
+        <input type="url" id="customGifInput" placeholder="Or paste direct GIF/WebP/Image URL..." autocomplete="off">
         <button type="button" id="applyCustomGifBtn" class="pill-submit-btn">Apply</button>
         <button type="button" id="favCustomGifBtn" class="pill-icon-btn" title="Save URL to Favorites">❤️</button>
+        <label for="localGifFileInput" class="pill-upload-btn" title="Upload local GIF/Image from device">📁</label>
+        <input type="file" id="localGifFileInput" accept="image/gif,image/webp,image/png,image/jpeg" style="display:none;">
       </div>
 
       <!-- Opacity / Dimmer Control -->
@@ -222,7 +237,9 @@
 
       <!-- Discord-Style Category Navigation -->
       <div class="gif-category-tabs" id="gifCategoryTabs">
+        <button type="button" class="cat-tab" data-cat="search" id="tabSearch" style="display:none;">🔍 Results</button>
         <button type="button" class="cat-tab active" data-cat="favs">❤️ Favorites</button>
+        <button type="button" class="cat-tab" data-cat="trending">🔥 Trending Rain</button>
         <button type="button" class="cat-tab" data-cat="rain">🌧️ Cozy Rain</button>
         <button type="button" class="cat-tab" data-cat="cyber">👾 Cyberpunk</button>
         <button type="button" class="cat-tab" data-cat="pixel">🕹️ Pixel Art</button>
