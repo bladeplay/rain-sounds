@@ -41,8 +41,10 @@ alarmPlayer.style.display = 'none';
 let currentRainBlob = null;
 let currentRainBlobUrl = null;
 let previousRainBlobUrl = null;
+
 let currentAlarmBlob = null;
 let currentAlarmBlobUrl = null;
+
 let isAudioUnlocked = false;
 let pendingHiddenRebuild = false;
 
@@ -65,6 +67,7 @@ function generateSeamlessRainWavBlob(params) {
 
   const distAtten = 1.0 - (distNorm * 0.40);
   const masterBoost = 1.35;
+
   const fadeSamples = Math.floor(sr * 1.5);
   const totalGen = numSamples + fadeSamples;
 
@@ -126,6 +129,7 @@ function generateSeamlessRainWavBlob(params) {
     const f0 = startFreq * airDamp;
     const f1 = endFreq * airDamp;
     let phase = 0;
+
     for (let i = 0; i < samples; i++) {
       const idx = (startIdx + i) % numSamples;
       const t = i / sr;
@@ -150,6 +154,7 @@ function generateSeamlessRainWavBlob(params) {
       const startFreq = (680 + Math.random() * 1150) * airDamp;
       const endFreq = startFreq * 0.55;
       let phase = 0;
+
       for (let j = 0; j < len; j++) {
         const idx = (startIdx + j) % numSamples;
         const prog = j / len;
@@ -176,6 +181,7 @@ function generateSeamlessRainWavBlob(params) {
           const gainR = Math.sin((pan + 1) * Math.PI / 4);
           const vel = (0.35 + Math.random() * 0.65) * baseSurfaceGain;
           const baseLeaf = 580 + Math.random() * 440;
+
           addCircularModalStrike(startIdx, baseLeaf, baseLeaf * 0.42, 0.026, 0.145 * vel, gainL, gainR);
 
           const rustleSamples = Math.floor(sr * 0.012);
@@ -203,6 +209,7 @@ function generateSeamlessRainWavBlob(params) {
           const gainR = Math.sin((pan + 1) * Math.PI / 4);
           const vel = (0.4 + Math.random() * 0.6) * baseSurfaceGain;
           const entryFreq = 400 + Math.random() * 260;
+
           addCircularModalStrike(startIdx, entryFreq, entryFreq * 0.5, 0.015, 0.105 * vel, gainL, gainR);
 
           const bubbleStart = (startIdx + Math.floor(sr * 0.0035)) % numSamples;
@@ -219,6 +226,7 @@ function generateSeamlessRainWavBlob(params) {
           const gainR = Math.sin((pan + 1) * Math.PI / 4);
           const vel = (Math.pow(Math.random(), 1.4) * 0.85 + 0.15) * baseSurfaceGain;
           const glassFreq = 1750 + Math.random() * 1150;
+
           addCircularModalStrike(startIdx, glassFreq, glassFreq * 0.62, 0.012, 0.135 * vel, gainL, gainR);
 
           const frameFreq = 560 + Math.random() * 300;
@@ -266,7 +274,9 @@ function generateSeamlessRainWavBlob(params) {
           const gainR = Math.sin((pan + 1) * Math.PI / 4);
           const vel = (0.35 + Math.random() * 0.65) * baseSurfaceGain;
           const stoneFreq = 650 + Math.random() * 420;
+
           addCircularModalStrike(startIdx, stoneFreq, stoneFreq * 0.45, 0.015, 0.145 * vel, gainL, gainR);
+
           const wetFreq = 1280 + Math.random() * 680;
           addCircularModalStrike(startIdx, wetFreq, wetFreq * 0.65, 0.010, 0.095 * vel, gainL, gainR);
         }
@@ -279,7 +289,9 @@ function generateSeamlessRainWavBlob(params) {
           const gainR = Math.sin((pan + 1) * Math.PI / 4);
           const vel = (0.35 + Math.random() * 0.65) * baseSurfaceGain;
           const shingleFreq = 740 + Math.random() * 480;
+
           addCircularModalStrike(startIdx, shingleFreq, shingleFreq * 0.48, 0.020, 0.135 * vel, gainL, gainR);
+
           const rafterFreq = 180 + Math.random() * 130;
           addCircularModalStrike(startIdx, rafterFreq, rafterFreq * 0.62, 0.038, 0.175 * vel, gainL, gainR);
         }
@@ -291,7 +303,6 @@ function generateSeamlessRainWavBlob(params) {
   const blockAlign = numChannels * 2;
   const singleChunkByteSize = numSamples * blockAlign;
   const totalDataByteSize = singleChunkByteSize * CHAIN_BLOCKS;
-
   const headerBuffer = new ArrayBuffer(44);
   const view = new DataView(headerBuffer);
 
@@ -336,6 +347,7 @@ function generateSeamlessRainWavBlob(params) {
 
 // --- 3. SAFE VOLUME CALCULATION (DUCKING FLOOR >= 0.22) ---
 let weatherEnvelopeScale = 1.0;
+
 function getTargetRainVolume() {
   const masterVal = masterSlider ? Number(masterSlider.value) : 75;
   const norm = Math.max(0.04, Math.min(1.0, masterVal / 100));
@@ -357,13 +369,10 @@ let isSwappingRainSource = false;
 
 function ensureRainPlaying() {
   if (!isPlaying || isSwappingRainSource) return;
-
   if (!rainPlayer.src && currentRainBlobUrl) {
     rainPlayer.src = currentRainBlobUrl;
   }
-
   rainPlayer.volume = getTargetRainVolume();
-
   if (rainPlayer.paused || rainPlayer.ended) {
     if (rainPlayer.ended) rainPlayer.currentTime = 0;
     const p = rainPlayer.play();
@@ -593,7 +602,6 @@ function renderAlarms() {
     alarmsListEl.innerHTML = `<div style="font-size:0.68rem;color:var(--text-muted);text-align:center;padding:5px;">No alarms set</div>`;
     return;
   }
-
   const nowMs = Date.now();
   alarms.forEach(a => {
     const row = document.createElement('div');
@@ -608,12 +616,12 @@ function renderAlarms() {
     const soundLabel = ALARM_SOUND_PROFILES[a.sound]?.name || 'Chimes';
     row.innerHTML = `
       <div class="alarm-item-left">
-        <span class="alarm-item-time ${a.enabled ? '' : 'off'}">${a.time}</span>
+        <span class="alarm-item-time \${a.enabled ? '' : 'off'}">\${a.time}</span>
         <span class="alarm-item-sound">🎵 ${soundLabel}</span>
         <span class="alarm-item-badge">${snoozeText}</span>
       </div>
       <div class="alarm-item-actions">
-        <button class="toggle-pill ${a.enabled ? 'on' : ''}" data-id="${a.id}">
+        <button class="toggle-pill \${a.enabled ? 'on' : ''}" data-id="\${a.id}">
           ${a.enabled ? 'ON' : 'OFF'}
         </button>
         <button class="delete-alarm-btn" data-del="${a.id}">✕</button>
@@ -862,6 +870,7 @@ function renderLocationSurfaces() {
       renderLocationSurfaces();
       rebuildRainTrackNow(true);
     });
+
     surfacesGridEl.appendChild(btn);
   });
 }
@@ -873,7 +882,6 @@ function updateUiLabelsOnly() {
     const el = document.getElementById(id);
     if (el) el.textContent = val;
   };
-
   if (masterSlider) setEl('val-master', `${masterSlider.value}%`);
   if (bedSlider) setEl('val-bed', `${bedSlider.value}%`);
   if (toneSlider) setEl('val-tone', `${toneSlider.value} Hz`);
@@ -913,6 +921,7 @@ function rebuildRainTrackNow(fromUserOrVisibleAction = false) {
   if (previousRainBlobUrl && previousRainBlobUrl !== currentRainBlobUrl) {
     try { URL.revokeObjectURL(previousRainBlobUrl); } catch (e) {}
   }
+
   previousRainBlobUrl = currentRainBlobUrl;
   currentRainBlob = wavBlob;
   currentRainBlobUrl = newUrl;
@@ -986,7 +995,6 @@ function buildAlarmLoopWavBlob(profile) {
   const singleSize = numSamples * blockAlign;
   const repeat = 10;
   const totalSize = singleSize * repeat;
-
   const header = new ArrayBuffer(44);
   const view = new DataView(header);
 
@@ -1071,11 +1079,11 @@ function startHardwareAlarmLoop(soundKey, swellSeconds) {
   }
 
   clearInterval(alarmSwellTimer);
+
   if (swellSeconds > 0) {
     alarmPlayer.volume = 0.02;
     const p = alarmPlayer.play();
     if (p !== undefined) p.catch(() => {});
-
     const startMs = Date.now();
     alarmSwellTimer = setInterval(() => {
       const prog = Math.min(1.0, (Date.now() - startMs) / (swellSeconds * 1000));
@@ -1145,7 +1153,6 @@ function startGentleAlarm(alarmId = null, soundKey = null) {
   if (isMaxVolPreview) stopMaxVolPreview();
   requestWakeLock();
   triggerHaptic([120, 60, 120]);
-
   isAlarmRinging = true;
   activeRingingAlarmId = alarmId;
   activeRingingSound = soundKey || (alarmSoundSelect && alarmSoundSelect.value) || 'chimes';
@@ -1221,6 +1228,7 @@ function runWeatherCycle() {
   const baseLoc = LOCATIONS[currentLocation];
   currentPhaseIndex = (currentPhaseIndex + 1 + Math.floor(Math.random() * 2)) % WEATHER_MODIFIERS.length;
   const mod = WEATHER_MODIFIERS[currentPhaseIndex];
+
   if (phaseLabel) phaseLabel.textContent = `${mod.name}`;
 
   const targetBed = Math.min(100, Math.max(30, Math.round(baseLoc.bed * mod.bedScale)));
@@ -1315,6 +1323,7 @@ if (natureToggleBtn) {
     if (statusDot) statusDot.classList.toggle('pulsing', isNaturalCycle);
     natureToggleBtn.textContent = isNaturalCycle ? '🌱 Cycle: ON' : '🌱 Cycle: OFF';
     clearTimeout(weatherCycleTimer);
+
     if (isNaturalCycle) {
       if (!isPlaying && powerBtn) powerBtn.click();
       runWeatherCycle();
@@ -1497,6 +1506,7 @@ function applyTheme(themeKey) {
   if (!THEME_CONFIGS[themeKey]) themeKey = 'midnight';
   currentTheme = themeKey;
   const cfg = THEME_CONFIGS[themeKey];
+
   document.documentElement.setAttribute('data-theme', themeKey);
   if (document.body) {
     document.body.setAttribute('data-theme', themeKey);
@@ -1569,8 +1579,6 @@ if (canvas && ctx) {
   function animateNightRain() {
     if (document.visibilityState === 'visible') {
       const themeCfg = THEME_CONFIGS[currentTheme] || THEME_CONFIGS.midnight;
-
-      // When a custom GIF/Wallpaper is active, clear canvas transparently so wallpaper stays visible
       if (currentActiveBgUrl) {
         ctx.clearRect(0, 0, canvas.width, canvas.height);
       } else {
@@ -1645,7 +1653,7 @@ window.addEventListener('appinstalled', () => {
   deferredInstallPrompt = null;
 });
 
-// --- 15. DISCORD-STYLE AMBIENT GIF WALLPAPER & FAVORITES ENGINE ---
+// --- 15. DISCORD-STYLE AMBIENT GIF WALLPAPER, LIVE SEARCH & FAVORITES ENGINE ---
 const PRESET_GIFS = {
   rain: [
     {
@@ -1662,7 +1670,7 @@ const PRESET_GIFS = {
     },
     {
       id: 'rain_glass_streaks',
-      title: 'bokeh Glass Droplets',
+      title: 'Bokeh Glass Droplets',
       url: 'https://images.unsplash.com/photo-1519692933481-e162a57d6721?auto=format&fit=crop&w=900&q=80',
       thumb: 'https://images.unsplash.com/photo-1519692933481-e162a57d6721?auto=format&fit=crop&w=400&q=60'
     }
@@ -1719,15 +1727,29 @@ const gifModalBackdrop = document.getElementById('gifModalBackdrop');
 const customGifInput = document.getElementById('customGifInput');
 const applyCustomGifBtn = document.getElementById('applyCustomGifBtn');
 const favCustomGifBtn = document.getElementById('favCustomGifBtn');
+const localGifFileInput = document.getElementById('localGifFileInput');
 const bgOpacitySlider = document.getElementById('bgOpacitySlider');
 const valBgOpacity = document.getElementById('val-bg-opacity');
 const clearBgBtn = document.getElementById('clearBgBtn');
 const gifCategoryTabs = document.getElementById('gifCategoryTabs');
 const gifGrid = document.getElementById('gifGrid');
 
+// Search Bar Elements
+const gifSearchInput = document.getElementById('gifSearchInput');
+const clearGifSearchBtn = document.getElementById('clearGifSearchBtn');
+const tabSearch = document.getElementById('tabSearch');
+
 let currentBgOpacity = 45;
 let favoriteGifs = [];
 let currentGifCategory = 'favs';
+let searchResultsGifs = [];
+let trendingRainGifs = [];
+let isSearchingGifs = false;
+let searchDebounceTimer = null;
+let activeSearchQuery = '';
+
+// Tenor v1 public client key (supports CORS on GitHub Pages without user registration)
+const TENOR_PUBLIC_KEY = 'LIVDSRZULELA';
 
 try {
   currentActiveBgUrl = localStorage.getItem('gnr_bg_url') || '';
@@ -1742,9 +1764,57 @@ try {
   favoriteGifs = [PRESET_GIFS.rain[0]];
 }
 
+/**
+ * Resolves Giphy/Tenor page URLs into direct media links if a user pastes a share link
+ */
+function normalizeDirectGifUrl(rawUrl) {
+  const trimmed = (rawUrl || '').trim();
+  if (!trimmed) return '';
+  // Convert Giphy page links like https://giphy.com/gifs/name-ID to direct media link
+  const giphyMatch = trimmed.match(/giphy\.com\/gifs\/(?:.*-)?([a-zA-Z0-9]+)$/i);
+  if (giphyMatch && giphyMatch[1]) {
+    return `https://media.giphy.com/media/${giphyMatch[1]}/giphy.gif`;
+  }
+  return trimmed;
+}
+
+/**
+ * Queries Tenor GIF API with automatic local fuzzy fallback when offline
+ */
+async function fetchOnlineGifs(query, limit = 24) {
+  if (!query || !query.trim()) return [];
+  const q = encodeURIComponent(query.trim());
+  const url = `https://g.tenor.com/v1/search?q=${q}&key=${TENOR_PUBLIC_KEY}&limit=${limit}&media_filter=minimal`;
+
+  try {
+    const res = await fetch(url, { cache: 'no-cache' });
+    if (!res.ok) throw new Error(`Status ${res.status}`);
+    const data = await res.json();
+    if (!data.results || !Array.isArray(data.results)) return [];
+
+    return data.results.map((item, idx) => {
+      const media = item.media && item.media[0];
+      const fullGif = media?.gif?.url || item.url;
+      const thumbGif = media?.tinygif?.url || media?.nanogif?.url || fullGif;
+      return {
+        id: `tenor_${item.id || idx}`,
+        title: item.content_description || item.title || query.trim(),
+        url: fullGif,
+        thumb: thumbGif
+      };
+    });
+  } catch (err) {
+    // Offline fallback: search through local curated presets
+    const lower = query.toLowerCase();
+    return Object.values(PRESET_GIFS).flat().filter(item =>
+      item.title.toLowerCase().includes(lower) || item.id.toLowerCase().includes(lower)
+    );
+  }
+}
+
 function applyWallpaperBackground(url, opacityVal = currentBgOpacity) {
   if (!bgGifLayer) return;
-  currentActiveBgUrl = url || '';
+  currentActiveBgUrl = normalizeDirectGifUrl(url);
   currentBgOpacity = opacityVal;
 
   if (currentActiveBgUrl) {
@@ -1782,11 +1852,9 @@ function toggleFavorite(gifObj) {
       thumb: gifObj.thumb || gifObj.url
     });
   }
-
   try {
     localStorage.setItem('gnr_fav_gifs', JSON.stringify(favoriteGifs));
   } catch (e) {}
-
   renderCurrentGifGrid();
 }
 
@@ -1794,12 +1862,33 @@ function renderCurrentGifGrid() {
   if (!gifGrid) return;
   gifGrid.innerHTML = '';
 
-  const listToRender = currentGifCategory === 'favs'
-    ? favoriteGifs
-    : (PRESET_GIFS[currentGifCategory] || []);
+  if (isSearchingGifs && (currentGifCategory === 'search' || currentGifCategory === 'trending')) {
+    gifGrid.innerHTML = `
+      <div class="gif-searching-notice">
+        <div class="gif-spinner"></div>
+        <span>Searching GIFs${activeSearchQuery ? ` for "${activeSearchQuery}"` : ''}...</span>
+      </div>
+    `;
+    return;
+  }
+
+  let listToRender = [];
+  if (currentGifCategory === 'favs') {
+    listToRender = favoriteGifs;
+  } else if (currentGifCategory === 'search') {
+    listToRender = searchResultsGifs;
+  } else if (currentGifCategory === 'trending') {
+    listToRender = trendingRainGifs;
+  } else {
+    listToRender = PRESET_GIFS[currentGifCategory] || [];
+  }
 
   if (listToRender.length === 0) {
-    gifGrid.innerHTML = `<div class="gif-empty-notice">No favorites yet! Tap 🤍 on any preset or paste a GIF link above and click ❤️.</div>`;
+    if (currentGifCategory === 'search') {
+      gifGrid.innerHTML = `<div class="gif-empty-notice">No GIFs found for "${activeSearchQuery}". Try keywords like <em>anime rain, lofi bedroom, cyberpunk, pixel</em>.</div>`;
+    } else {
+      gifGrid.innerHTML = `<div class="gif-empty-notice">No favorites yet! Tap 🤍 on any GIF or search above to bookmark wallpapers.</div>`;
+    }
     return;
   }
 
@@ -1810,7 +1899,7 @@ function renderCurrentGifGrid() {
 
     card.className = `gif-card ${isCurrent ? 'active-bg' : ''}`;
     card.innerHTML = `
-      <img src="${item.thumb || item.url}" alt="${item.title}" loading="lazy">
+      <img src="\${item.thumb || item.url}" alt="\${item.title}" loading="lazy">
       <div class="gif-card-label">${item.title}</div>
       <button type="button" class="gif-fav-btn" title="${isFav ? 'Unfavorite' : 'Favorite'}">
         ${isFav ? '❤️' : '🤍'}
@@ -1835,6 +1924,72 @@ function renderCurrentGifGrid() {
   });
 }
 
+function handleGifSearchInput() {
+  if (!gifSearchInput) return;
+  const query = gifSearchInput.value.trim();
+  activeSearchQuery = query;
+
+  if (clearGifSearchBtn) {
+    clearGifSearchBtn.style.display = query.length > 0 ? 'flex' : 'none';
+  }
+
+  if (!query) {
+    clearTimeout(searchDebounceTimer);
+    isSearchingGifs = false;
+    currentGifCategory = 'favs';
+    if (tabSearch) tabSearch.style.display = 'none';
+    if (gifCategoryTabs) {
+      gifCategoryTabs.querySelectorAll('.cat-tab').forEach(t => {
+        t.classList.toggle('active', t.dataset.cat === 'favs');
+      });
+    }
+    renderCurrentGifGrid();
+    return;
+  }
+
+  currentGifCategory = 'search';
+  if (tabSearch) {
+    tabSearch.style.display = 'inline-block';
+    tabSearch.textContent = `🔍 "${query.slice(0, 12)}${query.length > 12 ? '…' : ''}"`;
+  }
+  if (gifCategoryTabs) {
+    gifCategoryTabs.querySelectorAll('.cat-tab').forEach(t => {
+      t.classList.toggle('active', t.dataset.cat === 'search');
+    });
+  }
+
+  isSearchingGifs = true;
+  renderCurrentGifGrid();
+
+  clearTimeout(searchDebounceTimer);
+  searchDebounceTimer = setTimeout(async () => {
+    searchResultsGifs = await fetchOnlineGifs(query, 24);
+    isSearchingGifs = false;
+    renderCurrentGifGrid();
+  }, 300);
+}
+
+if (gifSearchInput) {
+  gifSearchInput.addEventListener('input', handleGifSearchInput);
+  gifSearchInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      gifSearchInput.value = '';
+      handleGifSearchInput();
+    }
+  });
+}
+
+if (clearGifSearchBtn) {
+  clearGifSearchBtn.addEventListener('click', () => {
+    triggerHaptic([20]);
+    if (gifSearchInput) {
+      gifSearchInput.value = '';
+      handleGifSearchInput();
+      gifSearchInput.focus();
+    }
+  });
+}
+
 function openGifModal() {
   if (!gifModal) return;
   triggerHaptic([30]);
@@ -1855,20 +2010,28 @@ if (closeGifModalBtn) closeGifModalBtn.addEventListener('click', closeGifModal);
 if (gifModalBackdrop) gifModalBackdrop.addEventListener('click', closeGifModal);
 
 if (gifCategoryTabs) {
-  gifCategoryTabs.addEventListener('click', (e) => {
+  gifCategoryTabs.addEventListener('click', async (e) => {
     const tab = e.target.closest('.cat-tab');
     if (!tab) return;
     triggerHaptic([25]);
     gifCategoryTabs.querySelectorAll('.cat-tab').forEach(t => t.classList.remove('active'));
     tab.classList.add('active');
     currentGifCategory = tab.dataset.cat;
+
+    if (currentGifCategory === 'trending' && trendingRainGifs.length === 0) {
+      isSearchingGifs = true;
+      renderCurrentGifGrid();
+      trendingRainGifs = await fetchOnlineGifs('aesthetic anime rain night', 24);
+      isSearchingGifs = false;
+    }
+
     renderCurrentGifGrid();
   });
 }
 
 if (applyCustomGifBtn && customGifInput) {
   applyCustomGifBtn.addEventListener('click', () => {
-    const url = customGifInput.value.trim();
+    const url = normalizeDirectGifUrl(customGifInput.value);
     if (!url) return;
     triggerHaptic([40]);
     applyWallpaperBackground(url, currentBgOpacity);
@@ -1879,7 +2042,7 @@ if (applyCustomGifBtn && customGifInput) {
 
 if (favCustomGifBtn && customGifInput) {
   favCustomGifBtn.addEventListener('click', () => {
-    const url = customGifInput.value.trim();
+    const url = normalizeDirectGifUrl(customGifInput.value);
     if (!url) return;
     triggerHaptic([50]);
     toggleFavorite({
@@ -1887,31 +2050,4 @@ if (favCustomGifBtn && customGifInput) {
       url: url,
       thumb: url
     });
-    applyWallpaperBackground(url, currentBgOpacity);
-    customGifInput.value = '';
-  });
-}
-
-if (bgOpacitySlider) {
-  bgOpacitySlider.addEventListener('input', () => {
-    const val = Number(bgOpacitySlider.value);
-    applyWallpaperBackground(currentActiveBgUrl, val);
-  });
-}
-
-if (clearBgBtn) {
-  clearBgBtn.addEventListener('click', () => {
-    triggerHaptic([45]);
-    applyWallpaperBackground('', currentBgOpacity);
-    renderCurrentGifGrid();
-  });
-}
-
-// --- 16. SECURE INITIALIZATION ---
-renderAlarms();
-updateClockAndCheckAlarms();
-renderLocationSurfaces();
-updateUiLabelsOnly();
-applyWallpaperBackground(currentActiveBgUrl, currentBgOpacity);
-startBackgroundWorkerClock();
-rebuildRainTrackNow(false);
+    applyWallpaperBac
