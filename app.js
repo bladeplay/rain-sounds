@@ -616,12 +616,12 @@ function renderAlarms() {
     const soundLabel = ALARM_SOUND_PROFILES[a.sound]?.name || 'Chimes';
     row.innerHTML = `
       <div class="alarm-item-left">
-        <span class="alarm-item-time \${a.enabled ? '' : 'off'}">\${a.time}</span>
+        <span class="alarm-item-time ${a.enabled ? '' : 'off'}">${a.time}</span>
         <span class="alarm-item-sound">🎵 ${soundLabel}</span>
         <span class="alarm-item-badge">${snoozeText}</span>
       </div>
       <div class="alarm-item-actions">
-        <button class="toggle-pill \${a.enabled ? 'on' : ''}" data-id="\${a.id}">
+        <button class="toggle-pill ${a.enabled ? 'on' : ''}" data-id="${a.id}">
           ${a.enabled ? 'ON' : 'OFF'}
         </button>
         <button class="delete-alarm-btn" data-del="${a.id}">✕</button>
@@ -1899,7 +1899,7 @@ function renderCurrentGifGrid() {
 
     card.className = `gif-card ${isCurrent ? 'active-bg' : ''}`;
     card.innerHTML = `
-      <img src="\${item.thumb || item.url}" alt="\${item.title}" loading="lazy">
+      <img src="${item.thumb || item.url}" alt="${item.title}" loading="lazy">
       <div class="gif-card-label">${item.title}</div>
       <button type="button" class="gif-fav-btn" title="${isFav ? 'Unfavorite' : 'Favorite'}">
         ${isFav ? '❤️' : '🤍'}
@@ -2050,4 +2050,54 @@ if (favCustomGifBtn && customGifInput) {
       url: url,
       thumb: url
     });
-    applyWallpaperBac
+    applyWallpaperBackground(url, currentBgOpacity);
+    customGifInput.value = '';
+  });
+}
+
+if (localGifFileInput) {
+  localGifFileInput.addEventListener('change', (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    triggerHaptic([40]);
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const dataUrl = ev.target?.result;
+      if (typeof dataUrl === 'string') {
+        applyWallpaperBackground(dataUrl, currentBgOpacity);
+        toggleFavorite({
+          id: `local_${Date.now()}`,
+          title: file.name.replace(/\.[^/.]+$/, '') || 'Local GIF',
+          url: dataUrl,
+          thumb: dataUrl
+        });
+      }
+    };
+    reader.readAsDataURL(file);
+    localGifFileInput.value = '';
+  });
+}
+
+if (bgOpacitySlider) {
+  bgOpacitySlider.addEventListener('input', () => {
+    const val = Number(bgOpacitySlider.value);
+    applyWallpaperBackground(currentActiveBgUrl, val);
+  });
+}
+
+if (clearBgBtn) {
+  clearBgBtn.addEventListener('click', () => {
+    triggerHaptic([45]);
+    applyWallpaperBackground('', currentBgOpacity);
+    renderCurrentGifGrid();
+  });
+}
+
+// --- 16. SECURE INITIALIZATION ---
+renderAlarms();
+updateClockAndCheckAlarms();
+renderLocationSurfaces();
+updateUiLabelsOnly();
+applyWallpaperBackground(currentActiveBgUrl, currentBgOpacity);
+startBackgroundWorkerClock();
+rebuildRainTrackNow(false);
