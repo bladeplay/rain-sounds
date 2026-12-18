@@ -1,5 +1,5 @@
 // =========================================================================
-// GENTLE NIGHT RAIN - HIGH-CONTRAST SPATIAL LOCATION & SURFACE ENGINE
+// GENTLE NIGHT RAIN - SPATIAL ENGINE + AUDIO OUTPUT ROUTER + FULL MEMORY
 // =========================================================================
 
 // Clear any stale Service Worker caches so updates apply immediately
@@ -51,6 +51,17 @@ const SAMPLE_RATE = 24000;
 const BLOCK_SECONDS = 16.0;
 const CHAIN_BLOCKS = 12;
 
+// Storage Keys for Persistent Memory
+const STORAGE_KEYS = {
+  ALARMS: 'gnr_alarms_v1',
+  SETTINGS: 'gnr_settings_v1',
+  SINK_ID: 'gnr_audio_sink_v1',
+  THEME: 'gnr_theme',
+  BG_URL: 'gnr_bg_url',
+  BG_OPACITY: 'gnr_bg_opacity',
+  FAV_GIFS: 'gnr_fav_gifs'
+};
+
 // --- 2. LOCATION-ACCURATE & SURFACE-DOMINANT WAV GENERATOR ---
 function generateSeamlessRainWavBlob(params) {
   const sr = SAMPLE_RATE;
@@ -62,10 +73,9 @@ function generateSeamlessRainWavBlob(params) {
   const bedNorm = Math.min(1.25, Math.max(0, (params.bed ?? 70) / 100));
   const toneHz = Math.min(3200, Math.max(400, params.tone || 1000));
   const foliageNorm = params.isNone ? 0 : Math.min(1.35, Math.max(0, (params.foliage ?? 75) / 100));
-  const distNorm = Math.min(1.0, Math.max(0, (params.distance ?? 50) / 100)); // 0 = right next to you, 1 = far away
+  const distNorm = Math.min(1.0, Math.max(0, (params.distance ?? 50) / 100));
   const depthNorm = Math.min(1.35, Math.max(0, (params.depth ?? 50) / 100));
 
-  // Distance dramatically controls foreground presence vs atmospheric muffle
   const proximity = 1.0 - distNorm;
   const distAtten = 0.30 + (proximity * 0.85);
   const airDamp = 0.42 + (proximity * 0.68);
@@ -73,18 +83,16 @@ function generateSeamlessRainWavBlob(params) {
   const fadeSamples = Math.floor(sr * 1.5);
   const totalGen = numSamples + fadeSamples;
 
-  // Location-Specific Acoustic Profiles for the Continuous Rain Bed
   let washLowpassMult = 1.0;
   let washGainMult = 1.0;
   let chamberFreq = 420;
   let chamberGainMult = 0.08;
   let subDepthMult = 1.0;
-  let stereoCrossMix = 0.0; // 0 = wide binaural outdoor, >0 = cozy enclosed room
+  let stereoCrossMix = 0.0;
   let breezeDepth = 0.08;
   let breezeSpeed = 1;
 
   if (locKey === 'night') {
-    // Open Night Sky: Wide binaural air + deep distant horizon rumble
     washLowpassMult = 1.25;
     washGainMult = 1.15;
     chamberFreq = 320;
@@ -94,7 +102,6 @@ function generateSeamlessRainWavBlob(params) {
     breezeDepth = 0.14;
     breezeSpeed = 1;
   } else if (locKey === 'canopy') {
-    // Forest Canopy: Airy high-passed leaf wash + sweeping forest breeze LFO
     washLowpassMult = 1.35;
     washGainMult = 0.82;
     chamberFreq = 680;
@@ -104,7 +111,6 @@ function generateSeamlessRainWavBlob(params) {
     breezeDepth = 0.24;
     breezeSpeed = 3;
   } else if (locKey === 'window') {
-    // Window Side: Rain wash is muffled outside the glass; cozy warm room interior
     washLowpassMult = 0.52;
     washGainMult = 0.58;
     chamberFreq = 360;
@@ -114,7 +120,6 @@ function generateSeamlessRainWavBlob(params) {
     breezeDepth = 0.05;
     breezeSpeed = 1;
   } else if (locKey === 'roof') {
-    // Cozy Roof / Attic: Heavy overhead wooden ceiling resonance + warm enclosure
     washLowpassMult = 0.68;
     washGainMult = 0.72;
     chamberFreq = 195;
@@ -125,7 +130,6 @@ function generateSeamlessRainWavBlob(params) {
     breezeSpeed = 2;
   }
 
-  // Filter state variables
   let b0L = 0, b1L = 0, b2L = 0, b3L = 0, b4L = 0, b5L = 0, b6L = 0;
   let b0R = 0, b1R = 0, b2R = 0, b3R = 0, b4R = 0, b5R = 0, b6R = 0;
   let lp1L = 0, lp2L = 0, hpL = 0, subLpL = 0, midBodyL = 0;
@@ -156,7 +160,6 @@ function generateSeamlessRainWavBlob(params) {
     const modL = 1.0 + breezeDepth * Math.sin(i * breathOmega1) + (breezeDepth * 0.5) * Math.cos(i * breathOmega2);
     const modR = 1.0 + breezeDepth * Math.cos(i * breathOmega1) + (breezeDepth * 0.5) * Math.sin(i * breathOmega2);
 
-    // 7-stage Paul Kellet pink noise (Left)
     b0L = 0.99886 * b0L + wL * 0.0555179;
     b1L = 0.99332 * b1L + wL * 0.0750759;
     b2L = 0.96900 * b2L + wL * 0.1538520;
@@ -174,7 +177,6 @@ function generateSeamlessRainWavBlob(params) {
 
     const rawL = ((lp2L * washGain) + ((midBodyL - subLpL) * bodyGain)) * modL + (subLpL * subDepthGain);
 
-    // 7-stage Paul Kellet pink noise (Right)
     b0R = 0.99886 * b0R + wR * 0.0555179;
     b1R = 0.99332 * b1R + wR * 0.0750759;
     b2R = 0.96900 * b2R + wR * 0.1538520;
@@ -208,7 +210,6 @@ function generateSeamlessRainWavBlob(params) {
     }
   }
 
-  // Fast, organic physical droplet resonator with optional woody/water/glass transient snap
   function addPhysicalDrop(startIdx, startFreq, endFreq, decaySec, amp, gainL, gainR, snapMix = 0) {
     const samples = Math.floor(sr * decaySec * 2.3);
     const f0 = Math.min(sr * 0.44, startFreq * airDamp);
@@ -241,16 +242,13 @@ function generateSeamlessRainWavBlob(params) {
     }
   }
 
-  // --- SURFACE MODIFIER SYNTHESIS (HIGHLY DISTINCT FOREGROUND & MIDGROUND TEXTURES) ---
   if (!params.isNone && foliageNorm > 0.01) {
     const timeScale = BLOCK_SECONDS / 20.0;
     const activeList = Array.from(params.surfaces || []);
 
-    // Normalize gain so single or blended surfaces always sit clearly in front of the rain wash
     const countScale = activeList.length > 1 ? (1 / Math.pow(activeList.length, 0.38)) : 1.0;
     const baseSurfaceGain = foliageNorm * distAtten * countScale * 2.35;
 
-    // 1. Location-Tailored Patter Bed (Soft background droplets matching the active surfaces)
     const patterBase = params.patterFreq || 950;
     const numPatterGrains = Math.floor(2600 * foliageNorm * timeScale);
     for (let n = 0; n < numPatterGrains; n++) {
@@ -278,10 +276,8 @@ function generateSeamlessRainWavBlob(params) {
       }
     }
 
-    // 2. Distinct Physical Surface Modifiers
     activeList.forEach(surfKey => {
       if (surfKey === 'foliage') {
-        // 🌿 WET FOLIAGE: Broadleaf thwack + leafy rustle + multi-tier canopy drip cascade
         const hits = Math.floor(680 * foliageNorm * timeScale);
         for (let n = 0; n < hits; n++) {
           const startIdx = Math.floor(Math.random() * numSamples);
@@ -290,11 +286,9 @@ function generateSeamlessRainWavBlob(params) {
           const gainR = Math.sin((pan + 1) * Math.PI / 4);
           const vel = (0.35 + 0.65 * Math.pow(Math.random(), 1.25)) * baseSurfaceGain;
 
-          // Broadleaf elastic impact (pitch bends down as leaf flexes)
           const leafFreq = 440 + Math.random() * 420;
           addPhysicalDrop(startIdx, leafFreq, leafFreq * 0.38, 0.026, 0.16 * vel, gainL, gainR, 0.55);
 
-          // Cascading secondary & tertiary drips falling onto lower leaves
           if (Math.random() < 0.78) {
             const delay1 = Math.floor(sr * (0.045 + Math.random() * 0.065));
             const f1 = 580 + Math.random() * 460;
@@ -308,7 +302,6 @@ function generateSeamlessRainWavBlob(params) {
           }
         }
       } else if (surfKey === 'puddle') {
-        // 🌊 FOREST PUDDLE: Deep liquid cavity plop + unmistakable rising Helmholtz bubble ("bloop")
         const hits = Math.floor(580 * foliageNorm * timeScale);
         for (let n = 0; n < hits; n++) {
           const startIdx = Math.floor(Math.random() * numSamples);
@@ -317,24 +310,20 @@ function generateSeamlessRainWavBlob(params) {
           const gainR = Math.sin((pan + 1) * Math.PI / 4);
           const vel = (0.40 + 0.60 * Math.pow(Math.random(), 1.2)) * baseSurfaceGain;
 
-          // Initial water surface dimple thud
           const entryFreq = 290 + Math.random() * 190;
           addPhysicalDrop(startIdx, entryFreq, entryFreq * 0.48, 0.015, 0.13 * vel, gainL, gainR, 0.35);
 
-          // Signature rising-pitch air bubble resonance (300Hz sweeping up to 850Hz)
           const bubbleStart = (startIdx + Math.floor(sr * 0.0035)) % numSamples;
           const startFreq = 260 + Math.random() * 220;
           const endFreq = startFreq * (1.75 + Math.random() * 0.65);
           addPhysicalDrop(bubbleStart, startFreq, endFreq, 0.044, 0.21 * vel, gainL, gainR, 0);
 
-          // Secondary ripple harmonic on larger plops
           if (Math.random() < 0.45) {
             const ripStart = (bubbleStart + Math.floor(sr * 0.022)) % numSamples;
             addPhysicalDrop(ripStart, endFreq * 0.85, endFreq * 1.25, 0.030, 0.10 * vel, gainL, gainR, 0);
           }
         }
       } else if (surfKey === 'glass') {
-        // 🪟 WINDOW GLASS: Intimate crystalline pane tap + damped wooden sill resonance + double-tap streaks
         const hits = Math.floor(740 * foliageNorm * timeScale);
         for (let n = 0; n < hits; n++) {
           const startIdx = Math.floor(Math.random() * numSamples);
@@ -343,22 +332,18 @@ function generateSeamlessRainWavBlob(params) {
           const gainR = Math.sin((pan + 1) * Math.PI / 4);
           const vel = (0.30 + 0.70 * Math.pow(Math.random(), 1.35)) * baseSurfaceGain;
 
-          // Crisp glass pane tick (1550Hz - 2750Hz)
           const glassFreq = 1550 + Math.random() * 1200;
           addPhysicalDrop(startIdx, glassFreq, glassFreq * 0.58, 0.011, 0.17 * vel, gainL, gainR, 0.65);
 
-          // Warm interior wooden window frame & sill thud (310Hz - 520Hz)
           const frameFreq = 310 + Math.random() * 210;
           addPhysicalDrop(startIdx, frameFreq, frameFreq * 0.52, 0.024, 0.18 * vel, gainL, gainR, 0);
 
-          // Occasional double-tap droplet sliding down the pane
           if (Math.random() < 0.35) {
             const slideDelay = Math.floor(sr * (0.018 + Math.random() * 0.025));
             addPhysicalDrop((startIdx + slideDelay) % numSamples, glassFreq * 1.12, glassFreq * 0.68, 0.009, 0.11 * vel, gainL, gainR, 0.4);
           }
         }
       } else if (surfKey === 'tin') {
-        // 🥫 ROOF TIN: Unmistakable resonant corrugated metal overhang (4 inharmonic bell/plate partials)
         const hits = Math.floor(580 * foliageNorm * timeScale);
         for (let n = 0; n < hits; n++) {
           const startIdx = Math.floor(Math.random() * numSamples);
@@ -368,14 +353,12 @@ function generateSeamlessRainWavBlob(params) {
           const vel = (0.32 + 0.68 * Math.pow(Math.random(), 1.3)) * baseSurfaceGain;
 
           const baseMetal = 390 + Math.random() * 340;
-          // Fundamental metallic body + 3 inharmonic corrugated plate overtones
           addPhysicalDrop(startIdx, baseMetal, baseMetal * 0.92, 0.052, 0.15 * vel, gainL, gainR, 0.45);
           addPhysicalDrop(startIdx, baseMetal * 1.51, baseMetal * 1.44, 0.034, 0.11 * vel, gainL, gainR, 0);
           addPhysicalDrop(startIdx, baseMetal * 2.18, baseMetal * 2.05, 0.022, 0.08 * vel, gainL, gainR, 0);
           addPhysicalDrop(startIdx, 1850 + Math.random() * 750, 1150, 0.010, 0.09 * vel, gainL, gainR, 0.5);
         }
       } else if (surfKey === 'stone') {
-        // 🪨 STONE SLAB: Dense mineral thud + crisp wet patio micro-splatter
         const hits = Math.floor(660 * foliageNorm * timeScale);
         for (let n = 0; n < hits; n++) {
           const startIdx = Math.floor(Math.random() * numSamples);
@@ -384,16 +367,13 @@ function generateSeamlessRainWavBlob(params) {
           const gainR = Math.sin((pan + 1) * Math.PI / 4);
           const vel = (0.35 + 0.65 * Math.pow(Math.random(), 1.3)) * baseSurfaceGain;
 
-          // Solid stone slab knock
           const stoneFreq = 480 + Math.random() * 340;
           addPhysicalDrop(startIdx, stoneFreq, stoneFreq * 0.42, 0.015, 0.17 * vel, gainL, gainR, 0.85);
 
-          // Wet stone surface splash
           const splashFreq = 1180 + Math.random() * 720;
           addPhysicalDrop(startIdx, splashFreq, splashFreq * 0.64, 0.012, 0.13 * vel, gainL, gainR, 0.70);
         }
       } else if (surfKey === 'shingles') {
-        // 🪨 SHINGLES: Heavy overhead slate shingle snap + deep booming wooden attic rafter resonance
         const hits = Math.floor(760 * foliageNorm * timeScale);
         for (let n = 0; n < hits; n++) {
           const startIdx = Math.floor(Math.random() * numSamples);
@@ -402,11 +382,9 @@ function generateSeamlessRainWavBlob(params) {
           const gainR = Math.sin((pan + 1) * Math.PI / 4);
           const vel = (0.35 + 0.65 * Math.pow(Math.random(), 1.25)) * baseSurfaceGain;
 
-          // Overhead slate shingle tap
           const shingleFreq = 580 + Math.random() * 380;
           addPhysicalDrop(startIdx, shingleFreq, shingleFreq * 0.46, 0.020, 0.15 * vel, gainL, gainR, 0.45);
 
-          // Deep, cozy wooden attic beam & rafter thud (115Hz - 210Hz)
           const rafterFreq = 115 + Math.random() * 95;
           addPhysicalDrop(startIdx, rafterFreq, rafterFreq * 0.58, 0.055, 0.25 * vel, gainL, gainR, 0);
         }
@@ -414,31 +392,26 @@ function generateSeamlessRainWavBlob(params) {
     });
   }
 
-  // --- 3. LOCATION-SPECIFIC 3D SPATIAL REVERB & ROOM/CANOPY REFLECTIONS ---
   let verbMix = 0.15;
   let d1Sec = 0.024, d2Sec = 0.052;
   let revAlpha = 0.28;
 
   if (locKey === 'window') {
-    // Cozy bedroom early reflections (short, warm indoor walls)
     verbMix = 0.24 + (depthNorm * 0.16);
     d1Sec = 0.013;
     d2Sec = 0.029;
     revAlpha = 0.22;
   } else if (locKey === 'roof') {
-    // Wooden attic chamber reflections (warm, resonant low-mid body)
     verbMix = 0.28 + (depthNorm * 0.20);
     d1Sec = 0.019;
     d2Sec = 0.043;
     revAlpha = 0.18;
   } else if (locKey === 'canopy') {
-    // Wide forest tree-trunk reflections (spacious, airy binaural scatter)
     verbMix = 0.20 + (depthNorm * 0.18) + (distNorm * 0.12);
     d1Sec = 0.033;
     d2Sec = 0.071;
     revAlpha = 0.36;
   } else {
-    // Open Night Sky (long, subtle horizon air diffusion)
     verbMix = 0.14 + (depthNorm * 0.18) + (distNorm * 0.14);
     d1Sec = 0.041;
     d2Sec = 0.089;
@@ -460,7 +433,6 @@ function generateSeamlessRainWavBlob(params) {
     chR[i] += revLpR * verbMix;
   }
 
-  // WAV Encoding (16-bit Stereo @ 24000 Hz)
   const numChannels = 2;
   const blockAlign = numChannels * 2;
   const singleChunkByteSize = numSamples * blockAlign;
@@ -726,7 +698,7 @@ const ALARM_SOUND_PROFILES = {
   }
 };
 
-// --- 7. MULTI-ALARM MANAGER & CLOCK ---
+// --- 7. MULTI-ALARM MANAGER & CLOCK (WITH PERSISTENT MEMORY) ---
 const clockTimeEl = document.getElementById('clockTime');
 const clockSecondsEl = document.getElementById('clockSeconds');
 const clockDateEl = document.getElementById('clockDate');
@@ -758,6 +730,23 @@ let alarmStartTimeMs = 0;
 let alarms = [
   { id: 1, time: '07:00', sound: 'chimes', enabled: true, snoozeUntil: null, lastTriggeredKey: null }
 ];
+
+// Load saved alarms from localStorage
+try {
+  const savedAlarmsRaw = localStorage.getItem(STORAGE_KEYS.ALARMS);
+  if (savedAlarmsRaw) {
+    const parsed = JSON.parse(savedAlarmsRaw);
+    if (Array.isArray(parsed)) {
+      alarms = parsed;
+    }
+  }
+} catch (e) {}
+
+function saveAlarmsToStorage() {
+  try {
+    localStorage.setItem(STORAGE_KEYS.ALARMS, JSON.stringify(alarms));
+  } catch (e) {}
+}
 
 function renderAlarms() {
   if (!alarmsListEl) return;
@@ -806,6 +795,7 @@ function renderAlarms() {
       if (target) {
         target.enabled = !target.enabled;
         if (!target.enabled) target.snoozeUntil = null;
+        saveAlarmsToStorage();
         renderAlarms();
       }
     });
@@ -816,6 +806,7 @@ function renderAlarms() {
       triggerHaptic([30]);
       const id = Number(btn.dataset.del);
       alarms = alarms.filter(x => x.id !== id);
+      saveAlarmsToStorage();
       renderAlarms();
     });
   });
@@ -835,12 +826,21 @@ if (addAlarmBtn) {
       lastTriggeredKey: null
     });
     alarms.sort((a, b) => a.time.localeCompare(b.time));
+    saveAlarmsToStorage();
+    saveSettingsToStorage();
     renderAlarms();
 
     if (!isPlaying && powerBtn) {
       powerBtn.click();
     }
   });
+}
+
+if (alarmTimeInput) {
+  alarmTimeInput.addEventListener('change', () => saveSettingsToStorage());
+}
+if (alarmSoundSelect) {
+  alarmSoundSelect.addEventListener('change', () => saveSettingsToStorage());
 }
 
 function updateClockAndCheckAlarms() {
@@ -880,6 +880,7 @@ function updateClockAndCheckAlarms() {
       needsListRefresh = true;
       if (now.getTime() >= alarm.snoozeUntil) {
         alarm.snoozeUntil = null;
+        saveAlarmsToStorage();
         if (!isAlarmRinging) startGentleAlarm(alarm.id, alarm.sound);
       }
     }
@@ -887,6 +888,7 @@ function updateClockAndCheckAlarms() {
     if (!isAlarmRinging && !alarm.snoozeUntil) {
       if (currentHM === alarm.time && alarm.lastTriggeredKey !== minuteKey) {
         alarm.lastTriggeredKey = minuteKey;
+        saveAlarmsToStorage();
         startGentleAlarm(alarm.id, alarm.sound);
       }
     }
@@ -895,7 +897,7 @@ function updateClockAndCheckAlarms() {
   if (needsListRefresh) renderAlarms();
 }
 
-// --- 8. HIGH-CONTRAST PHYSICAL SURFACES & LOCATIONS ---
+// --- 8. HIGH-CONTRAST PHYSICAL SURFACES, LOCATIONS & PERSISTENT SETTINGS ---
 let isPlaying = false;
 let isDimmed = false;
 let currentLocation = 'night';
@@ -965,6 +967,76 @@ const toneSlider = document.getElementById('rainTone');
 const foliageSlider = document.getElementById('foliageVol');
 const distanceSlider = document.getElementById('distanceSlider');
 const depthSlider = document.getElementById('depthVol');
+
+/**
+ * Saves all current slider positions, location, active surface modifiers, and alarm inputs
+ */
+function saveSettingsToStorage() {
+  try {
+    const state = {
+      location: currentLocation,
+      surfaces: Array.from(activeSurfaces),
+      master: masterSlider ? Number(masterSlider.value) : 75,
+      bed: bedSlider ? Number(bedSlider.value) : 78,
+      tone: toneSlider ? Number(toneSlider.value) : 1050,
+      foliage: foliageSlider ? Number(foliageSlider.value) : 75,
+      distance: distanceSlider ? Number(distanceSlider.value) : 50,
+      depth: depthSlider ? Number(depthSlider.value) : 60,
+      isNaturalCycle: Boolean(isNaturalCycle),
+      alarmDraftTime: alarmTimeInput ? alarmTimeInput.value : '07:00',
+      alarmDraftSound: alarmSoundSelect ? alarmSoundSelect.value : 'chimes'
+    };
+    localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(state));
+  } catch (e) {}
+}
+
+/**
+ * Restores saved location, surface modifiers, sliders, and cycle state on startup
+ */
+function loadSettingsFromStorage() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.SETTINGS);
+    if (!raw) return;
+    const state = JSON.parse(raw);
+    if (!state || typeof state !== 'object') return;
+
+    if (state.location && LOCATIONS[state.location]) {
+      currentLocation = state.location;
+      document.querySelectorAll('.loc-btn').forEach(b => {
+        b.classList.toggle('selected', b.dataset.loc === currentLocation);
+      });
+    }
+
+    if (Array.isArray(state.surfaces) && state.surfaces.length > 0) {
+      activeSurfaces = new Set(state.surfaces);
+    } else {
+      activeSurfaces = new Set(LOCATIONS[currentLocation].defaultSurfaces);
+    }
+
+    if (masterSlider && typeof state.master === 'number') masterSlider.value = state.master;
+    if (bedSlider && typeof state.bed === 'number') bedSlider.value = state.bed;
+    if (toneSlider && typeof state.tone === 'number') toneSlider.value = state.tone;
+    if (foliageSlider && typeof state.foliage === 'number') foliageSlider.value = state.foliage;
+    if (distanceSlider && typeof state.distance === 'number') distanceSlider.value = state.distance;
+    if (depthSlider && typeof state.depth === 'number') depthSlider.value = state.depth;
+
+    if (alarmTimeInput && state.alarmDraftTime) alarmTimeInput.value = state.alarmDraftTime;
+    if (alarmSoundSelect && state.alarmDraftSound) alarmSoundSelect.value = state.alarmDraftSound;
+
+    if (typeof state.isNaturalCycle === 'boolean') {
+      isNaturalCycle = state.isNaturalCycle;
+      if (natureToggleBtn) {
+        natureToggleBtn.classList.toggle('active', isNaturalCycle);
+        natureToggleBtn.textContent = isNaturalCycle ? '🌱 Cycle: ON' : '🌱 Cycle: OFF';
+      }
+      if (statusDot) statusDot.classList.toggle('pulsing', isNaturalCycle);
+    }
+
+    if (phaseLabel && !isNaturalCycle) {
+      phaseLabel.textContent = `Saved Mix (${LOCATIONS[currentLocation].name})`;
+    }
+  } catch (e) {}
+}
 
 function renderLocationSurfaces() {
   if (!surfacesGridEl) return;
@@ -1038,6 +1110,7 @@ function renderLocationSurfaces() {
       } else {
         activeSurfaces = new Set([surfKey]);
       }
+      saveSettingsToStorage();
       renderLocationSurfaces();
       rebuildRainTrackNow(true);
     });
@@ -1124,6 +1197,7 @@ function rebuildRainTrackNow(fromUserOrVisibleAction = false) {
 let sliderDebounceTimer = null;
 function updateParameters() {
   updateUiLabelsOnly();
+  saveSettingsToStorage();
   clearTimeout(sliderDebounceTimer);
   sliderDebounceTimer = setTimeout(() => {
     rebuildRainTrackNow(true);
@@ -1376,6 +1450,7 @@ if (giantSnoozeBtn) {
       targetAlarm.enabled = true;
       targetAlarm.snoozeUntil = Date.now() + 5 * 60 * 1000;
     }
+    saveAlarmsToStorage();
     renderAlarms();
   });
 }
@@ -1387,6 +1462,7 @@ if (giantStopBtn) {
     stopRingingChimes();
     const targetAlarm = alarms.find(a => a.id === targetId);
     if (targetAlarm) targetAlarm.snoozeUntil = null;
+    saveAlarmsToStorage();
     renderAlarms();
   });
 }
@@ -1489,6 +1565,7 @@ document.querySelectorAll('.loc-btn').forEach(btn => {
     renderLocationSurfaces();
 
     if (isNaturalCycle) {
+      saveSettingsToStorage();
       clearTimeout(weatherCycleTimer);
       runWeatherCycle();
     } else {
@@ -1499,6 +1576,7 @@ document.querySelectorAll('.loc-btn').forEach(btn => {
       if (foliageSlider) foliageSlider.value = loc.foliage;
       if (distanceSlider) distanceSlider.value = loc.distance;
       if (depthSlider) depthSlider.value = loc.depth;
+      saveSettingsToStorage();
       rebuildRainTrackNow(true);
     }
   });
@@ -1514,6 +1592,7 @@ if (natureToggleBtn) {
 
     clearTimeout(weatherCycleTimer);
     if (isNaturalCycle) {
+      saveSettingsToStorage();
       if (!isPlaying && powerBtn) powerBtn.click();
       runWeatherCycle();
     } else {
@@ -1525,6 +1604,7 @@ if (natureToggleBtn) {
       if (distanceSlider) distanceSlider.value = loc.distance;
       if (depthSlider) depthSlider.value = loc.depth;
       if (phaseLabel) phaseLabel.textContent = `Steady (${loc.name})`;
+      saveSettingsToStorage();
       rebuildRainTrackNow(true);
     }
   });
@@ -1551,6 +1631,7 @@ if (synthPanel) {
 if (masterSlider) {
   masterSlider.addEventListener('input', () => {
     updateUiLabelsOnly();
+    saveSettingsToStorage();
   });
 }
 
@@ -1573,7 +1654,7 @@ if (masterSlider) {
   }
 });
 
-// --- 13. UNIFIED THEME ENGINE & CANVAS RAIN VISUALIZER ---
+// --- 13. UNIFIED THEME ENGINE, AUDIO OUTPUT SELECTOR & CANVAS VISUALIZER ---
 const THEME_CONFIGS = {
   midnight: {
     metaColor: '#070a12',
@@ -1669,9 +1750,11 @@ const THEME_CONFIGS = {
 
 let currentTheme = 'midnight';
 let currentActiveBgUrl = '';
+let selectedAudioSinkId = 'default';
 
 try {
-  currentTheme = localStorage.getItem('gnr_theme') || 'midnight';
+  currentTheme = localStorage.getItem(STORAGE_KEYS.THEME) || 'midnight';
+  selectedAudioSinkId = localStorage.getItem(STORAGE_KEYS.SINK_ID) || 'default';
 } catch (e) {}
 
 function ensureThemeBarExists() {
@@ -1697,6 +1780,131 @@ function ensureThemeBarExists() {
   }
 }
 
+/**
+ * Dynamically creates the Audio Output Source Selector Bar and routes rainPlayer + alarmPlayer
+ */
+function ensureAudioOutputBarExists() {
+  if (!synthPanel || document.getElementById('audioOutputBar')) return;
+
+  const themeBar = synthPanel.querySelector('.theme-bar');
+  const headerEl = synthPanel.querySelector('.header');
+  const anchorEl = themeBar || headerEl;
+
+  const outBar = document.createElement('div');
+  outBar.className = 'theme-bar';
+  outBar.id = 'audioOutputBar';
+  outBar.style.gridColumn = '1 / -1';
+  outBar.innerHTML = `
+    <span class="theme-label">🔊 Output</span>
+    <div style="display:flex;gap:6px;flex:1;align-items:center;min-width:0;">
+      <select id="audioOutputSelect" style="flex:1;min-width:0;padding:4px 8px;font-size:0.66rem;">
+        <option value="default">🎧 System Default Output</option>
+      </select>
+      <button type="button" id="scanAudioDevicesBtn" class="mini-btn" title="Scan speakers, headphones & Bluetooth devices">
+        🔄 Scan
+      </button>
+    </div>
+  `;
+
+  if (anchorEl && anchorEl.nextSibling) {
+    synthPanel.insertBefore(outBar, anchorEl.nextSibling);
+  } else {
+    synthPanel.prepend(outBar);
+  }
+
+  const selectEl = document.getElementById('audioOutputSelect');
+  const scanBtn = document.getElementById('scanAudioDevicesBtn');
+
+  async function applyAudioSink(sinkId) {
+    selectedAudioSinkId = sinkId || 'default';
+    try {
+      localStorage.setItem(STORAGE_KEYS.SINK_ID, selectedAudioSinkId);
+    } catch (e) {}
+
+    const targetId = selectedAudioSinkId === 'default' ? '' : selectedAudioSinkId;
+    if (typeof rainPlayer.setSinkId === 'function') {
+      try { await rainPlayer.setSinkId(targetId); } catch (e) {}
+    }
+    if (typeof alarmPlayer.setSinkId === 'function') {
+      try { await alarmPlayer.setSinkId(targetId); } catch (e) {}
+    }
+  }
+
+  async function refreshAudioOutputs(requestPermission = false) {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) {
+      if (selectEl) {
+        selectEl.innerHTML = `<option value="default">🎧 System Default (OS Managed)</option>`;
+      }
+      return;
+    }
+
+    try {
+      if (requestPermission) {
+        // Modern browsers unlock full speaker/Bluetooth names after selectAudioOutput or brief audio permission
+        if (typeof navigator.mediaDevices.selectAudioOutput === 'function') {
+          try {
+            const picked = await navigator.mediaDevices.selectAudioOutput();
+            if (picked && picked.deviceId) {
+              selectedAudioSinkId = picked.deviceId;
+            }
+          } catch (e) {}
+        } else if (navigator.mediaDevices.getUserMedia) {
+          try {
+            const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            stream.getTracks().forEach(t => t.stop());
+          } catch (e) {}
+        }
+      }
+
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const outputs = devices.filter(d => d.kind === 'audiooutput');
+
+      if (!selectEl) return;
+      selectEl.innerHTML = '';
+
+      if (outputs.length === 0 || typeof rainPlayer.setSinkId !== 'function') {
+        const opt = document.createElement('option');
+        opt.value = 'default';
+        opt.textContent = '🎧 System Default Output';
+        selectEl.appendChild(opt);
+        return;
+      }
+
+      outputs.forEach((dev, idx) => {
+        const opt = document.createElement('option');
+        opt.value = dev.deviceId || 'default';
+        const cleanLabel = dev.label || `Audio Output #${idx + 1} (Tap 🔄 Scan for Name)`;
+        opt.textContent = dev.deviceId === 'default' ? `🎧 ${cleanLabel}` : `🔊 ${cleanLabel}`;
+        selectEl.appendChild(opt);
+      });
+
+      const hasSaved = outputs.some(d => d.deviceId === selectedAudioSinkId);
+      selectEl.value = hasSaved ? selectedAudioSinkId : (outputs[0]?.deviceId || 'default');
+      await applyAudioSink(selectEl.value);
+    } catch (e) {}
+  }
+
+  if (selectEl) {
+    selectEl.addEventListener('change', () => {
+      triggerHaptic([30]);
+      applyAudioSink(selectEl.value);
+    });
+  }
+
+  if (scanBtn) {
+    scanBtn.addEventListener('click', () => {
+      triggerHaptic([40]);
+      refreshAudioOutputs(true);
+    });
+  }
+
+  if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
+    navigator.mediaDevices.addEventListener('devicechange', () => refreshAudioOutputs(false));
+  }
+
+  refreshAudioOutputs(false);
+}
+
 function applyTheme(themeKey) {
   if (!THEME_CONFIGS[themeKey]) themeKey = 'midnight';
   currentTheme = themeKey;
@@ -1713,7 +1921,7 @@ function applyTheme(themeKey) {
   });
 
   try {
-    localStorage.setItem('gnr_theme', themeKey);
+    localStorage.setItem(STORAGE_KEYS.THEME, themeKey);
   } catch (e) {}
 
   const metaEl = document.getElementById('metaThemeColor') || document.querySelector('meta[name="theme-color"]');
@@ -1731,6 +1939,7 @@ function applyTheme(themeKey) {
 }
 
 ensureThemeBarExists();
+ensureAudioOutputBarExists();
 
 document.addEventListener('click', (e) => {
   const pill = e.target.closest('.theme-pill');
@@ -1991,9 +2200,9 @@ const GIPHY_PUBLIC_KEY = 'dc6zaTOxFJmzC';
 const resolvedUrlCache = new Map();
 
 try {
-  currentActiveBgUrl = localStorage.getItem('gnr_bg_url') || '';
-  currentBgOpacity = Number(localStorage.getItem('gnr_bg_opacity')) || 45;
-  const savedFavs = localStorage.getItem('gnr_fav_gifs');
+  currentActiveBgUrl = localStorage.getItem(STORAGE_KEYS.BG_URL) || '';
+  currentBgOpacity = Number(localStorage.getItem(STORAGE_KEYS.BG_OPACITY)) || 45;
+  const savedFavs = localStorage.getItem(STORAGE_KEYS.FAV_GIFS);
   favoriteGifs = savedFavs ? JSON.parse(savedFavs) : [
     PRESET_GIFS.rain[0],
     PRESET_GIFS.cyber[0],
@@ -2180,8 +2389,8 @@ function applyWallpaperBackground(url, opacityVal = currentBgOpacity) {
   }
 
   try {
-    localStorage.setItem('gnr_bg_url', currentActiveBgUrl);
-    localStorage.setItem('gnr_bg_opacity', String(currentBgOpacity));
+    localStorage.setItem(STORAGE_KEYS.BG_URL, currentActiveBgUrl);
+    localStorage.setItem(STORAGE_KEYS.BG_OPACITY, String(currentBgOpacity));
   } catch (e) {}
 }
 
@@ -2203,7 +2412,7 @@ function toggleFavorite(gifObj) {
   }
 
   try {
-    localStorage.setItem('gnr_fav_gifs', JSON.stringify(favoriteGifs));
+    localStorage.setItem(STORAGE_KEYS.FAV_GIFS, JSON.stringify(favoriteGifs));
   } catch (e) {}
 
   renderCurrentGifGrid();
@@ -2483,7 +2692,8 @@ if (clearBgBtn) {
   });
 }
 
-// --- 16. SECURE INITIALIZATION ---
+// --- 16. SECURE INITIALIZATION (LOAD SAVED SETTINGS & ALARMS FIRST) ---
+loadSettingsFromStorage();
 renderAlarms();
 updateClockAndCheckAlarms();
 renderLocationSurfaces();
@@ -2500,5 +2710,9 @@ if (currentActiveBgUrl && /^https?:\/\/(klipy\.com|tenor\.com)/i.test(currentAct
 startBackgroundWorkerClock();
 
 setTimeout(() => {
-  rebuildRainTrackNow(false);
+  if (isNaturalCycle) {
+    runWeatherCycle();
+  } else {
+    rebuildRainTrackNow(false);
+  }
 }, 50);
