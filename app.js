@@ -495,6 +495,7 @@ function getTargetRainVolume() {
 
 // --- 4. HARDENED AUDIO WATCHDOGS (DESKTOP + MOBILE LOCK SCREEN) ---
 let isSwappingRainSource = false;
+let isTransitioningWakeLock = false; // Prevents browser autoplay blocks during wake state transitions
 
 function ensureRainPlaying() {
   if (!isPlaying || isSwappingRainSource) return;
@@ -509,10 +510,10 @@ function ensureRainPlaying() {
   }
 }
 
-// Mobile watchdog: auto-resume if OS attempts to suspend
+// Mobile watchdog: auto-resume if OS attempts to suspend (bypassed during transitions)
 rainPlayer.addEventListener('pause', () => {
-  if (isPlaying && !isSwappingRainSource) {
-    setTimeout(ensureRainPlaying, 25);
+  if (isPlaying && !isSwappingRainSource && !isTransitioningWakeLock) {
+    setTimeout(ensureRainPlaying, 40);
   }
 });
 
@@ -558,48 +559,6 @@ rainPlayer.addEventListener('timeupdate', () => {
   updateClockAndCheckAlarms();
 });
 
-function setupMediaSession() {
-  if (!('mediaSession' in navigator)) return;
-  try {
-    if (typeof MediaMetadata !== 'undefined') {
-      navigator.mediaSession.metadata = new MediaMetadata({
-        title: 'Gentle Night Rain',
-        artist: 'Continuous Sleep Engine & Alarm',
-        album: 'Acoustic Rain Engine',
-        artwork: [
-          { src: 'https://images.unsplash.com/photo-1519692933481-e162a57d6721?auto=format&fit=crop&w=512&q=80', sizes: '512x512', type: 'image/jpeg' }
-        ]
-      });
-    }
-    navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused';
-
-    navigator.mediaSession.setActionHandler('play', () => {
-      if (!isPlaying && powerBtn) powerBtn.click();
-      else ensureRainPlaying();
-    });
-    navigator.mediaSession.setActionHandler('pause', () => {
-      if (isPlaying && powerBtn) powerBtn.click();
-    });
-  } catch (err) {}
-}
-
-function startBackgroundWorkerClock() {
-  try {
-    const workerCode = `setInterval(() => postMessage('tick'), 1000);`;
-    const blob = new Blob([workerCode], { type: 'application/javascript' });
-    const worker = new Worker(URL.createObjectURL(blob));
-    worker.onmessage = () => {
-      ensureRainPlaying();
-      updateClockAndCheckAlarms();
-    };
-  } catch (e) {
-    setInterval(() => {
-      ensureRainPlaying();
-      updateClockAndCheckAlarms();
-    }, 1000);
-  }
-}
-
 // --- 5. WAKE LOCK & SLEEP MODE (DECOUPLED FROM AUDIO PLAYBACK) ---
 let wakeLockSentinel = null;
 let wakeLockActive = false;
@@ -610,6 +569,7 @@ async function requestWakeLock(isUserAction = false) {
   if (isUserAction) userPrefersWakeLock = true;
   if ('wakeLock' in navigator && document.visibilityState === 'visible') {
     try {
+      isTransitioningWakeLock = true;
       if (wakeLockSentinel) {
         await wakeLockSentinel.release().catch(() => {});
         wakeLockSentinel = null;
@@ -629,6 +589,9 @@ async function requestWakeLock(isUserAction = false) {
       });
     } catch (err) {
       wakeLockActive = false;
+    } finally {
+      // Re-enable watchdog safety after browser state settles
+      setTimeout(() => { isTransitioningWakeLock = false; }, 250);
     }
   }
 }
@@ -638,6 +601,7 @@ async function releaseWakeLock(isUserAction = false) {
   wakeLockActive = false;
   if (wakeLockSentinel) {
     try {
+      isTransitioningWakeLock = true;
       await wakeLockSentinel.release();
     } catch (err) {}
     wakeLockSentinel = null;
@@ -646,25 +610,25 @@ async function releaseWakeLock(isUserAction = false) {
     wakeLockBtn.textContent = '🔋 Sleep: OK';
     wakeLockBtn.classList.remove('active-dark');
   }
-  // Ensure audio playback is untouched when waking/sleeping screen
-  if (isPlaying) {
-    ensureRainPlaying();
+  
+  // Re-enable watchdog safety after browser state settles
+  setTimeout(() => { isTransitioningWakeLock = false; }, 250);
+
+  // Ensure audio playback continues naturally on the browser's audio thread
+  if (isPlaying && rainPlayer.paused) {
+    rainPlayer.play().catch(() => {});
   }
 }
 
 if (wakeLockBtn) {
   wakeLockBtn.textContent = wakeLockActive ? '⚡ Screen: ON' : '🔋 Sleep: OK';
   wakeLockBtn.classList.toggle('active-dark', wakeLockActive);
-
   wakeLockBtn.addEventListener('click', async () => {
     triggerHaptic([35]);
     if (wakeLockActive || userPrefersWakeLock) {
       await releaseWakeLock(true);
     } else {
       await requestWakeLock(true);
-    }
-    if (isPlaying) {
-      ensureRainPlaying();
     }
   });
 }
@@ -696,7 +660,6 @@ function triggerHaptic(pattern = [60]) {
     try { navigator.vibrate(pattern); } catch (e) {}
   }
 }
-
 
 
 // --- 6. MULTI-SOUND ALARM DEFINITIONS ---
