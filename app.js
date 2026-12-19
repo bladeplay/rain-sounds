@@ -2753,3 +2753,299 @@ setTimeout(() => {
     rebuildRainTrackNow(false);
   }
 }, 50);
+// =========================================================================
+// 17. PROCEDURAL 3D THUNDER & LIGHTNING ENGINE (LOCK-SCREEN & SLEEP SAFE)
+// =========================================================================
+let thunderPlayer = document.getElementById('thunderPlayer');
+if (!thunderPlayer) {
+  thunderPlayer = document.createElement('audio');
+  thunderPlayer.id = 'thunderPlayer';
+  document.body.appendChild(thunderPlayer);
+}
+thunderPlayer.playsInline = true;
+thunderPlayer.setAttribute('playsinline', 'true');
+thunderPlayer.setAttribute('webkit-playsinline', 'true');
+thunderPlayer.preload = 'auto';
+thunderPlayer.style.display = 'none';
+
+let currentThunderMode = 'off'; // 'off' | 'distant' | 'rolling' | 'storm'
+let thunderAutoTimer = null;
+let currentThunderBlobUrl = null;
+let lightningFlashAlpha = 0;
+
+try {
+  currentThunderMode = localStorage.getItem('gnr_thunder_mode') || 'off';
+} catch (e) {}
+
+/**
+ * Generates a realistic 3D stereo thunderclap + rolling horizon echo WAV blob
+ */
+function generateThunderStrikeWavBlob(mode = 'rolling') {
+  const sr = SAMPLE_RATE;
+  const dur = mode === 'distant' ? 6.5 : (mode === 'storm' ? 7.5 : 7.0);
+  const numSamples = Math.floor(sr * dur);
+  const chL = new Float32Array(numSamples);
+  const chR = new Float32Array(numSamples);
+
+  const distNorm = distanceSlider ? Number(distanceSlider.value) / 100 : 0.5;
+  const depthNorm = depthSlider ? Number(depthSlider.value) / 100 : 0.6;
+
+  // Pan direction for stereo sky movement (-0.65 to +0.65)
+  const pan = (Math.random() * 2 - 1) * 0.65;
+  const baseGainL = Math.cos((pan + 1) * Math.PI / 4);
+  const baseGainR = Math.sin((pan + 1) * Math.PI / 4);
+
+  // 3-4 cascading echo bursts simulating thunder bouncing across clouds & horizon
+  const bursts = mode === 'distant'
+    ? [
+        { start: 0.15, attack: 0.45, decay: 2.2, amp: 0.48, cutoff: 75 },
+        { start: 1.40, attack: 0.60, decay: 2.8, amp: 0.36, cutoff: 62 },
+        { start: 3.10, attack: 0.80, decay: 2.4, amp: 0.22, cutoff: 50 }
+      ]
+    : mode === 'storm'
+    ? [
+        { start: 0.04, attack: 0.03, decay: 1.4, amp: 0.95, cutoff: 260 },
+        { start: 0.55, attack: 0.18, decay: 2.2, amp: 0.78, cutoff: 135 },
+        { start: 1.85, attack: 0.45, decay: 2.6, amp: 0.52, cutoff: 85 },
+        { start: 3.60, attack: 0.70, decay: 2.5, amp: 0.30, cutoff: 58 }
+      ]
+    : [
+        { start: 0.08, attack: 0.14, decay: 1.8, amp: 0.72, cutoff: 145 },
+        { start: 0.95, attack: 0.35, decay: 2.4, amp: 0.58, cutoff: 95 },
+        { start: 2.40, attack: 0.55, decay: 2.6, amp: 0.35, cutoff: 68 }
+      ];
+
+  let brownL = 0, brownR = 0;
+  let lp1L = 0, lp2L = 0, lp1R = 0, lp2R = 0;
+
+  bursts.forEach((b, bIdx) => {
+    const startIdx = Math.floor(b.start * sr);
+    const totalBurstSamples = Math.floor((b.attack + b.decay * 2.5) * sr);
+    const attackSamples = Math.max(8, Math.floor(b.attack * sr));
+    const cutoffHz = b.cutoff * (1.15 - distNorm * 0.35);
+    const alpha = Math.min(0.45, (2 * Math.PI * cutoffHz) / (sr + 2 * Math.PI * cutoffHz));
+
+    // Alternate stereo reflection side on echoes
+    const echoPanL = bIdx % 2 === 0 ? baseGainL : baseGainR * 0.85 + 0.15;
+    const echoPanR = bIdx % 2 === 0 ? baseGainR : baseGainL * 0.85 + 0.15;
+
+    for (let i = 0; i < totalBurstSamples; i++) {
+      const idx = startIdx + i;
+      if (idx >= numSamples) break;
+
+      const wL = Math.random() * 2 - 1;
+      const wR = Math.random() * 2 - 1;
+
+      // Brownian integration for deep seismic sub-bass growl
+      brownL = (brownL + wL * 0.08) * 0.992;
+      brownR = (brownR + wR * 0.08) * 0.992;
+
+      lp1L += alpha * (brownL - lp1L);
+      lp2L += alpha * (lp1L - lp2L);
+      lp1R += alpha * (brownR - lp1R);
+      lp2R += alpha * (lp1R - lp2R);
+
+      let env = 1.0;
+      if (i < attackSamples) {
+        env = 0.5 * (1 - Math.cos((Math.PI * i) / attackSamples));
+      } else {
+        const decayT = (i - attackSamples) / sr;
+        env = Math.exp(-decayT / (b.decay * 0.45));
+      }
+
+      // Organic amplitude flutter (cloud acoustic turbulence)
+      const flutter = 0.78 + 0.22 * Math.sin(i * 0.0035 + bIdx * 1.7);
+      const gain = b.amp * env * flutter * (0.75 + depthNorm * 0.45);
+
+      // Add initial atmospheric crack on Storm mode first burst
+      let crackL = 0, crackR = 0;
+      if (mode === 'storm' && bIdx === 0 && i < sr * 0.18) {
+        const crackEnv = Math.exp(-i / (sr * 0.045));
+        crackL = wL * 0.32 * crackEnv;
+        crackR = wR * 0.32 * crackEnv;
+      }
+
+      chL[idx] += (lp2L * 3.8 * gain + crackL) * echoPanL;
+      chR[idx] += (lp2R * 3.8 * gain + crackR) * echoPanR;
+    }
+  });
+
+  // Cross-stereo canyon/horizon delay (68ms) for massive 3D width
+  const echoDelay = Math.floor(sr * 0.068);
+  for (let i = echoDelay; i < numSamples; i++) {
+    chL[i] += chR[i - echoDelay] * 0.28;
+    chR[i] += chL[i - echoDelay] * 0.28;
+  }
+
+  // Encode 16-bit Stereo WAV
+  const blockAlign = 4;
+  const dataSize = numSamples * blockAlign;
+  const buf = new ArrayBuffer(44 + dataSize);
+  const view = new DataView(buf);
+  const writeStr = (o, s) => { for (let i = 0; i < s.length; i++) view.setUint8(o + i, s.charCodeAt(i)); };
+
+  writeStr(0, 'RIFF');
+  view.setUint32(4, 36 + dataSize, true);
+  writeStr(8, 'WAVE');
+  writeStr(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 2, true);
+  view.setUint32(24, sr, true);
+  view.setUint32(28, sr * 4, true);
+  view.setUint16(32, 4, true);
+  view.setUint16(34, 16, true);
+  writeStr(36, 'data');
+  view.setUint32(40, dataSize, true);
+
+  let offset = 44;
+  for (let i = 0; i < numSamples; i++) {
+    const sL = Math.tanh(chL[i] * 1.85) * 0.95;
+    const sR = Math.tanh(chR[i] * 1.85) * 0.95;
+    view.setInt16(offset, sL < 0 ? sL * 0x8000 : sL * 0x7FFF, true);
+    offset += 2;
+    view.setInt16(offset, sR < 0 ? sR * 0x8000 : sR * 0x7FFF, true);
+    offset += 2;
+  }
+
+  return new Blob([buf], { type: 'audio/wav' });
+}
+
+/**
+ * Triggers a visual sheet-lightning flash on the background rain canvas
+ */
+function triggerLightningFlash(intensity = 0.22) {
+  if (isDimmed || document.visibilityState !== 'visible') return;
+  lightningFlashAlpha = intensity;
+
+  const flashStep = () => {
+    if (!canvas || !ctx || lightningFlashAlpha <= 0.005) {
+      lightningFlashAlpha = 0;
+      return;
+    }
+    const rgb = currentTheme === 'capri' ? '0, 229, 255' : (currentTheme === 'oled' ? '239, 68, 68' : '210, 230, 255');
+    ctx.fillStyle = `rgba(${rgb}, ${lightningFlashAlpha.toFixed(3)})`;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    lightningFlashAlpha *= 0.86;
+    requestAnimationFrame(flashStep);
+  };
+  requestAnimationFrame(flashStep);
+}
+
+/**
+ * Plays an immediate 3D thunder rumble and schedules the next one if active
+ */
+async function triggerThunderRumbleNow(manualStrike = false) {
+  const modeToUse = currentThunderMode === 'off' ? 'rolling' : currentThunderMode;
+  if (!manualStrike && (!isPlaying || currentThunderMode === 'off' || isAlarmRinging)) return;
+
+  const wavBlob = generateThunderStrikeWavBlob(modeToUse);
+  const oldUrl = currentThunderBlobUrl;
+  currentThunderBlobUrl = URL.createObjectURL(wavBlob);
+
+  if (oldUrl) {
+    setTimeout(() => { try { URL.revokeObjectURL(oldUrl); } catch (e) {} }, 10000);
+  }
+
+  if (selectedAudioSinkId && selectedAudioSinkId !== 'default' && typeof thunderPlayer.setSinkId === 'function') {
+    try { await thunderPlayer.setSinkId(selectedAudioSinkId); } catch (e) {}
+  }
+
+  thunderPlayer.src = currentThunderBlobUrl;
+  thunderPlayer.loop = false;
+  const baseRainVol = getTargetRainVolume();
+  thunderPlayer.volume = Math.min(1.0, Math.max(0.15, baseRainVol * (modeToUse === 'storm' ? 1.15 : 0.90)));
+
+  if (modeToUse === 'storm') {
+    triggerLightningFlash(0.28);
+    triggerHaptic([50, 40, 90]);
+  } else if (modeToUse === 'rolling') {
+    triggerLightningFlash(0.14);
+  }
+
+  const p = thunderPlayer.play();
+  if (p !== undefined) p.catch(() => {});
+}
+
+function scheduleNextThunder() {
+  clearTimeout(thunderAutoTimer);
+  if (currentThunderMode === 'off') return;
+
+  // Natural randomized intervals: Distant (25-45s), Rolling (16-32s), Storm (10-22s)
+  const minMs = currentThunderMode === 'storm' ? 10000 : (currentThunderMode === 'rolling' ? 16000 : 25000);
+  const spanMs = currentThunderMode === 'storm' ? 12000 : 18000;
+  const nextDelay = minMs + Math.random() * spanMs;
+
+  thunderAutoTimer = setTimeout(() => {
+    if (isPlaying && currentThunderMode !== 'off' && !isAlarmRinging) {
+      triggerThunderRumbleNow(false);
+    }
+    scheduleNextThunder();
+  }, nextDelay);
+}
+
+function ensureThunderBarExists() {
+  if (!synthPanel || document.getElementById('thunderControlBar')) return;
+
+  const natureBarEl = synthPanel.querySelector('.nature-bar');
+  const bar = document.createElement('div');
+  bar.className = 'theme-bar';
+  bar.id = 'thunderControlBar';
+  bar.style.gridColumn = '2';
+  bar.innerHTML = `
+    <span class="theme-label">⛈️ Thunder</span>
+    <div class="theme-pills" id="thunderPillsGroup" style="flex:1;justify-content:flex-end;">
+      <button type="button" class="theme-pill" data-thunder="off">🔇 Off</button>
+      <button type="button" class="theme-pill" data-thunder="distant">🕯️ Distant</button>
+      <button type="button" class="theme-pill" data-thunder="rolling">🌩️ Rolling</button>
+      <button type="button" class="theme-pill" data-thunder="storm">⛈️ Storm</button>
+      <button type="button" class="mini-btn" id="manualThunderStrikeBtn" title="Trigger immediate thunderclap">⚡ Strike</button>
+    </div>
+  `;
+
+  if (natureBarEl && natureBarEl.parentNode) {
+    natureBarEl.parentNode.insertBefore(bar, natureBarEl.nextSibling);
+  } else {
+    synthPanel.appendChild(bar);
+  }
+
+  function updateThunderUI() {
+    bar.querySelectorAll('[data-thunder]').forEach(btn => {
+      const isSelected = btn.getAttribute('data-thunder') === currentThunderMode;
+      btn.classList.toggle('active', isSelected);
+    });
+  }
+
+  bar.addEventListener('click', (e) => {
+    const modeBtn = e.target.closest('[data-thunder]');
+    if (modeBtn) {
+      triggerHaptic([35]);
+      currentThunderMode = modeBtn.getAttribute('data-thunder') || 'off';
+      try { localStorage.setItem('gnr_thunder_mode', currentThunderMode); } catch (err) {}
+      updateThunderUI();
+
+      if (currentThunderMode !== 'off') {
+        if (!isPlaying && powerBtn) powerBtn.click();
+        triggerThunderRumbleNow(true);
+        scheduleNextThunder();
+      } else {
+        clearTimeout(thunderAutoTimer);
+        if (thunderPlayer) thunderPlayer.pause();
+      }
+      return;
+    }
+
+    if (e.target.closest('#manualThunderStrikeBtn')) {
+      triggerHaptic([60, 40, 80]);
+      if (!isPlaying && powerBtn) powerBtn.click();
+      triggerThunderRumbleNow(true);
+    }
+  });
+
+  updateThunderUI();
+  if (currentThunderMode !== 'off') {
+    scheduleNextThunder();
+  }
+}
+
+ensureThunderBarExists();
