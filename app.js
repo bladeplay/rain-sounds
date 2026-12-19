@@ -1,5 +1,5 @@
 // =========================================================================
-// GENTLE NIGHT RAIN - SPATIAL ENGINE + AUDIO OUTPUT ROUTER + FULL MEMORY
+// GENTLE NIGHT RAIN - MOBILE LOCK-SCREEN HARDENED SPATIAL ENGINE
 // =========================================================================
 
 // Clear any stale Service Worker caches so updates apply immediately
@@ -7,7 +7,7 @@ if ('caches' in window) {
   caches.keys().then(keys => keys.forEach(k => caches.delete(k))).catch(() => {});
 }
 
-// --- 1. NATIVE HARDWARE AUDIO PLAYERS (MOBILE LOCK-SCREEN HARDENED) ---
+// --- 1. NATIVE HARDWARE AUDIO PLAYERS (MOBILE LOCK-SCREEN CERTIFIED) ---
 let rainPlayer = document.getElementById('rainPlayer')
   || document.getElementById('rainPlayerA')
   || document.getElementById('silentAudioAnchor');
@@ -18,11 +18,12 @@ if (!rainPlayer) {
   document.body.appendChild(rainPlayer);
 }
 
-// Essential attributes for iOS Safari and Android Chrome background execution
+// Crucial flags for iOS Safari and Android Chrome background execution
 rainPlayer.loop = true;
 rainPlayer.playsInline = true;
-rainPlayer.setAttribute('playsinline', '');
-rainPlayer.setAttribute('webkit-playsinline', '');
+rainPlayer.setAttribute('playsinline', 'true');
+rainPlayer.setAttribute('webkit-playsinline', 'true');
+rainPlayer.setAttribute('x-webkit-airplay', 'allow');
 rainPlayer.preload = 'auto';
 rainPlayer.style.display = 'none';
 
@@ -34,12 +35,13 @@ if (!alarmPlayer) {
 }
 alarmPlayer.loop = true;
 alarmPlayer.playsInline = true;
-alarmPlayer.setAttribute('playsinline', '');
-alarmPlayer.setAttribute('webkit-playsinline', '');
+alarmPlayer.setAttribute('playsinline', 'true');
+alarmPlayer.setAttribute('webkit-playsinline', 'true');
+alarmPlayer.setAttribute('x-webkit-airplay', 'allow');
 alarmPlayer.preload = 'auto';
 alarmPlayer.style.display = 'none';
 
-// Persistent Blob references
+// Persistent References
 let currentRainBlob = null;
 let currentRainBlobUrl = null;
 let previousRainBlobUrl = null;
@@ -48,10 +50,11 @@ let currentAlarmBlobUrl = null;
 let isAudioUnlocked = false;
 let pendingHiddenRebuild = false;
 
-// 24kHz buffer with 20-second block duration (chained to 5 mins for seamless mobile looping)
+// 24kHz with 20s block duration chained across 18 blocks (6 minutes continuous audio loop)
+// Long loops prevent mobile OS sleep-wake boundary drops
 const SAMPLE_RATE = 24000;
 const BLOCK_SECONDS = 20.0;
-const CHAIN_BLOCKS = 15;
+const CHAIN_BLOCKS = 18;
 
 // Storage Keys for Persistent Memory
 const STORAGE_KEYS = {
@@ -518,6 +521,7 @@ function ensureRainPlaying() {
   }
 }
 
+// Mobile watchdog: auto-resumes without being blocked by sleep transitions
 rainPlayer.addEventListener('pause', () => {
   if (isPlaying && !isSwappingRainSource && !isTransitioningWakeLock) {
     setTimeout(ensureRainPlaying, 40);
@@ -557,6 +561,7 @@ rainPlayer.addEventListener('playing', () => {
   setupMediaSession();
 });
 
+// CRITICAL FOR MOBILE LOCK SCREEN: timeupdate fires in the background, keeping alarms & watchdog alive
 rainPlayer.addEventListener('timeupdate', () => {
   if (rainPlayer.duration && rainPlayer.currentTime > rainPlayer.duration - 0.45) {
     rainPlayer.currentTime = 0.05;
@@ -609,7 +614,7 @@ function startBackgroundWorkerClock() {
 // --- 5. WAKE LOCK & SLEEP MODE (COMPLETELY DECOUPLED FROM AUDIO) ---
 let wakeLockSentinel = null;
 let wakeLockActive = false;
-let userPrefersWakeLock = false; // Default false = '🔋 Sleep: OK' (screen is allowed to turn off)
+let userPrefersWakeLock = false; // Default: '🔋 Sleep: OK' (Screen allowed to turn off)
 const wakeLockBtn = document.getElementById('wakeLockBtn');
 
 function updateWakeLockButtonUI() {
@@ -2724,7 +2729,7 @@ if (clearBgBtn) {
   });
 }
 
-// --- 16. SECURE INITIALIZATION (LOAD SAVED SETTINGS & ALARMS FIRST) ---
+// --- 16. SECURE INITIALIZATION ---
 loadSettingsFromStorage();
 renderAlarms();
 updateClockAndCheckAlarms();
