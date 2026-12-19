@@ -7,7 +7,9 @@ if ('caches' in window) {
   caches.keys().then(keys => keys.forEach(k => caches.delete(k))).catch(() => {});
 }
 
-// --- 1. NATIVE HARDWARE AUDIO PLAYERS (DESKTOP & LOCK-SCREEN SAFE) ---
+JavaScript
+
+// --- 1. NATIVE HARDWARE AUDIO PLAYERS (MOBILE LOCK-SCREEN HARDENED) ---
 let rainPlayer = document.getElementById('rainPlayer')
   || document.getElementById('rainPlayerA')
   || document.getElementById('silentAudioAnchor');
@@ -17,6 +19,8 @@ if (!rainPlayer) {
   rainPlayer.id = 'rainPlayer';
   document.body.appendChild(rainPlayer);
 }
+
+// Essential attributes for iOS Safari and Android Chrome background execution
 rainPlayer.loop = true;
 rainPlayer.playsInline = true;
 rainPlayer.setAttribute('playsinline', '');
@@ -46,21 +50,11 @@ let currentAlarmBlobUrl = null;
 let isAudioUnlocked = false;
 let pendingHiddenRebuild = false;
 
-// 24kHz gives silky 12kHz acoustic air while generating in <40ms (zero UI freeze)
+// 24kHz buffer with 20-second block duration (chained to 60s for seamless mobile looping)
 const SAMPLE_RATE = 24000;
-const BLOCK_SECONDS = 16.0;
-const CHAIN_BLOCKS = 12;
+const BLOCK_SECONDS = 20.0;
+const CHAIN_BLOCKS = 15; // 5 minutes total buffer per loop to prevent lock-screen boundary pause
 
-// Storage Keys for Persistent Memory
-const STORAGE_KEYS = {
-  ALARMS: 'gnr_alarms_v1',
-  SETTINGS: 'gnr_settings_v1',
-  SINK_ID: 'gnr_audio_sink_v1',
-  THEME: 'gnr_theme',
-  BG_URL: 'gnr_bg_url',
-  BG_OPACITY: 'gnr_bg_opacity',
-  FAV_GIFS: 'gnr_fav_gifs'
-};
 
 // --- 2. LOCATION-ACCURATE & SURFACE-DOMINANT WAV GENERATOR ---
 function generateSeamlessRainWavBlob(params) {
@@ -499,7 +493,7 @@ function getTargetRainVolume() {
   return Math.max(0.03, pleasantVol);
 }
 
-// --- 4. HARDENED AUDIO WATCHDOGS (DESKTOP + MOBILE) ---
+// --- 4. HARDENED AUDIO WATCHDOGS (DESKTOP + MOBILE LOCK SCREEN) ---
 let isSwappingRainSource = false;
 
 function ensureRainPlaying() {
@@ -515,9 +509,10 @@ function ensureRainPlaying() {
   }
 }
 
+// Mobile watchdog: auto-resume if OS attempts to suspend
 rainPlayer.addEventListener('pause', () => {
   if (isPlaying && !isSwappingRainSource) {
-    setTimeout(ensureRainPlaying, 40);
+    setTimeout(ensureRainPlaying, 25);
   }
 });
 
@@ -530,16 +525,16 @@ rainPlayer.addEventListener('ended', () => {
 });
 
 rainPlayer.addEventListener('stalled', () => {
-  if (isPlaying) setTimeout(ensureRainPlaying, 100);
+  if (isPlaying) setTimeout(ensureRainPlaying, 50);
 });
 
 rainPlayer.addEventListener('waiting', () => {
-  if (isPlaying) setTimeout(ensureRainPlaying, 150);
+  if (isPlaying) setTimeout(ensureRainPlaying, 75);
 });
 
 rainPlayer.addEventListener('error', () => {
   if (isPlaying && !isSwappingRainSource) {
-    setTimeout(() => rebuildRainTrackNow(true), 200);
+    setTimeout(() => rebuildRainTrackNow(true), 150);
   }
 });
 
@@ -549,13 +544,15 @@ rainPlayer.addEventListener('playing', () => {
     previousRainBlobUrl = null;
     setTimeout(() => {
       try { URL.revokeObjectURL(urlToRevoke); } catch (e) {}
-    }, 5000);
+    }, 8000);
   }
   setupMediaSession();
 });
 
+// CRITICAL FOR MOBILE SLEEP: timeupdate continues firing in the background, keeping alarms alive!
 rainPlayer.addEventListener('timeupdate', () => {
-  if (rainPlayer.duration && rainPlayer.currentTime > rainPlayer.duration - 0.35) {
+  // Prevent iOS loop hiccup near the very end of the file
+  if (rainPlayer.duration && rainPlayer.currentTime > rainPlayer.duration - 0.45) {
     rainPlayer.currentTime = 0.05;
   }
   updateClockAndCheckAlarms();
@@ -567,11 +564,15 @@ function setupMediaSession() {
     if (typeof MediaMetadata !== 'undefined') {
       navigator.mediaSession.metadata = new MediaMetadata({
         title: 'Gentle Night Rain',
-        artist: 'Continuous Spatial Rain & Smart Alarm',
-        album: 'Ambient Sleep Space'
+        artist: 'Continuous Sleep Engine & Alarm',
+        album: 'Acoustic Rain Engine',
+        artwork: [
+          { src: 'https://images.unsplash.com/photo-1519692933481-e162a57d6721?auto=format&fit=crop&w=512&q=80', sizes: '512x512', type: 'image/jpeg' }
+        ]
       });
     }
     navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused';
+
     navigator.mediaSession.setActionHandler('play', () => {
       if (!isPlaying && powerBtn) powerBtn.click();
       else ensureRainPlaying();
@@ -599,10 +600,10 @@ function startBackgroundWorkerClock() {
   }
 }
 
-// --- 5. WAKE LOCK & SLEEP ENGINE (DECOUPLED FROM AUDIO PLAYBACK) ---
+// --- 5. WAKE LOCK & SLEEP MODE (DECOUPLED FROM AUDIO PLAYBACK) ---
 let wakeLockSentinel = null;
 let wakeLockActive = false;
-let userPrefersWakeLock = false; // Default: Screen is allowed to sleep (Sleep: OK)
+let userPrefersWakeLock = false;
 const wakeLockBtn = document.getElementById('wakeLockBtn');
 
 async function requestWakeLock(isUserAction = false) {
@@ -645,14 +646,13 @@ async function releaseWakeLock(isUserAction = false) {
     wakeLockBtn.textContent = '🔋 Sleep: OK';
     wakeLockBtn.classList.remove('active-dark');
   }
-  // Crucial: ensure audio continues playing through the state change
+  // Ensure audio playback is untouched when waking/sleeping screen
   if (isPlaying) {
     ensureRainPlaying();
   }
 }
 
 if (wakeLockBtn) {
-  // Initialize button label
   wakeLockBtn.textContent = wakeLockActive ? '⚡ Screen: ON' : '🔋 Sleep: OK';
   wakeLockBtn.classList.toggle('active-dark', wakeLockActive);
 
@@ -663,7 +663,6 @@ if (wakeLockBtn) {
     } else {
       await requestWakeLock(true);
     }
-    // Prevent any browser audio ducking/pausing during wake lock transition
     if (isPlaying) {
       ensureRainPlaying();
     }
@@ -684,7 +683,7 @@ document.addEventListener('visibilitychange', () => {
       }
     }
   } else {
-    // When screen locks or turns off, KEEP PLAYING AUDIO
+    // Screen locked / off: KEEP PLAYING & NEVER PAUSE
     if (isPlaying) {
       ensureRainPlaying();
     }
@@ -697,6 +696,7 @@ function triggerHaptic(pattern = [60]) {
     try { navigator.vibrate(pattern); } catch (e) {}
   }
 }
+
 
 
 // --- 6. MULTI-SOUND ALARM DEFINITIONS ---
