@@ -7,8 +7,6 @@ if ('caches' in window) {
   caches.keys().then(keys => keys.forEach(k => caches.delete(k))).catch(() => {});
 }
 
-JavaScript
-
 // --- 1. NATIVE HARDWARE AUDIO PLAYERS (MOBILE LOCK-SCREEN HARDENED) ---
 let rainPlayer = document.getElementById('rainPlayer')
   || document.getElementById('rainPlayerA')
@@ -50,11 +48,21 @@ let currentAlarmBlobUrl = null;
 let isAudioUnlocked = false;
 let pendingHiddenRebuild = false;
 
-// 24kHz buffer with 20-second block duration (chained to 60s for seamless mobile looping)
+// 24kHz buffer with 20-second block duration (chained to 5 mins for seamless mobile looping)
 const SAMPLE_RATE = 24000;
 const BLOCK_SECONDS = 20.0;
-const CHAIN_BLOCKS = 15; // 5 minutes total buffer per loop to prevent lock-screen boundary pause
+const CHAIN_BLOCKS = 15;
 
+// Storage Keys for Persistent Memory
+const STORAGE_KEYS = {
+  ALARMS: 'gnr_alarms_v1',
+  SETTINGS: 'gnr_settings_v1',
+  SINK_ID: 'gnr_audio_sink_v1',
+  THEME: 'gnr_theme',
+  BG_URL: 'gnr_bg_url',
+  BG_OPACITY: 'gnr_bg_opacity',
+  FAV_GIFS: 'gnr_fav_gifs'
+};
 
 // --- 2. LOCATION-ACCURATE & SURFACE-DOMINANT WAV GENERATOR ---
 function generateSeamlessRainWavBlob(params) {
@@ -495,10 +503,10 @@ function getTargetRainVolume() {
 
 // --- 4. HARDENED AUDIO WATCHDOGS (DESKTOP + MOBILE LOCK SCREEN) ---
 let isSwappingRainSource = false;
-let isTransitioningWakeLock = false; // Prevents browser autoplay blocks during wake state transitions
+let isTransitioningWakeLock = false;
 
 function ensureRainPlaying() {
-  if (!isPlaying || isSwappingRainSource) return;
+  if (!isPlaying || isSwappingRainSource || isTransitioningWakeLock) return;
   if (!rainPlayer.src && currentRainBlobUrl) {
     rainPlayer.src = currentRainBlobUrl;
   }
@@ -510,7 +518,6 @@ function ensureRainPlaying() {
   }
 }
 
-// Mobile watchdog: auto-resume if OS attempts to suspend (bypassed during transitions)
 rainPlayer.addEventListener('pause', () => {
   if (isPlaying && !isSwappingRainSource && !isTransitioningWakeLock) {
     setTimeout(ensureRainPlaying, 40);
@@ -550,23 +557,72 @@ rainPlayer.addEventListener('playing', () => {
   setupMediaSession();
 });
 
-// CRITICAL FOR MOBILE SLEEP: timeupdate continues firing in the background, keeping alarms alive!
 rainPlayer.addEventListener('timeupdate', () => {
-  // Prevent iOS loop hiccup near the very end of the file
   if (rainPlayer.duration && rainPlayer.currentTime > rainPlayer.duration - 0.45) {
     rainPlayer.currentTime = 0.05;
   }
   updateClockAndCheckAlarms();
 });
 
-// --- 5. WAKE LOCK & SLEEP MODE (DECOUPLED FROM AUDIO PLAYBACK) ---
+function setupMediaSession() {
+  if (!('mediaSession' in navigator)) return;
+  try {
+    if (typeof MediaMetadata !== 'undefined') {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: 'Gentle Night Rain',
+        artist: 'Continuous Sleep Engine & Alarm',
+        album: 'Acoustic Rain Engine',
+        artwork: [
+          { src: 'https://images.unsplash.com/photo-1519692933481-e162a57d6721?auto=format&fit=crop&w=512&q=80', sizes: '512x512', type: 'image/jpeg' }
+        ]
+      });
+    }
+    navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused';
+
+    navigator.mediaSession.setActionHandler('play', () => {
+      if (!isPlaying && powerBtn) powerBtn.click();
+      else ensureRainPlaying();
+    });
+    navigator.mediaSession.setActionHandler('pause', () => {
+      if (isPlaying && powerBtn) powerBtn.click();
+    });
+  } catch (err) {}
+}
+
+function startBackgroundWorkerClock() {
+  try {
+    const workerCode = `setInterval(() => postMessage('tick'), 1000);`;
+    const blob = new Blob([workerCode], { type: 'application/javascript' });
+    const worker = new Worker(URL.createObjectURL(blob));
+    worker.onmessage = () => {
+      ensureRainPlaying();
+      updateClockAndCheckAlarms();
+    };
+  } catch (e) {
+    setInterval(() => {
+      ensureRainPlaying();
+      updateClockAndCheckAlarms();
+    }, 1000);
+  }
+}
+
+// --- 5. WAKE LOCK & SLEEP MODE (COMPLETELY DECOUPLED FROM AUDIO) ---
 let wakeLockSentinel = null;
 let wakeLockActive = false;
-let userPrefersWakeLock = false;
+let userPrefersWakeLock = false; // Default false = '🔋 Sleep: OK' (screen is allowed to turn off)
 const wakeLockBtn = document.getElementById('wakeLockBtn');
+
+function updateWakeLockButtonUI() {
+  if (!wakeLockBtn) return;
+  const isKeepingScreenOn = Boolean(wakeLockActive || userPrefersWakeLock);
+  wakeLockBtn.textContent = isKeepingScreenOn ? '⚡ Screen: ON' : '🔋 Sleep: OK';
+  wakeLockBtn.classList.toggle('active-dark', isKeepingScreenOn);
+}
 
 async function requestWakeLock(isUserAction = false) {
   if (isUserAction) userPrefersWakeLock = true;
+  updateWakeLockButtonUI();
+
   if ('wakeLock' in navigator && document.visibilityState === 'visible') {
     try {
       isTransitioningWakeLock = true;
@@ -576,22 +632,17 @@ async function requestWakeLock(isUserAction = false) {
       }
       wakeLockSentinel = await navigator.wakeLock.request('screen');
       wakeLockActive = true;
-      if (wakeLockBtn) {
-        wakeLockBtn.textContent = '⚡ Screen: ON';
-        wakeLockBtn.classList.add('active-dark');
-      }
+      updateWakeLockButtonUI();
+
       wakeLockSentinel.addEventListener('release', () => {
         wakeLockActive = false;
-        if (!userPrefersWakeLock && wakeLockBtn) {
-          wakeLockBtn.textContent = '🔋 Sleep: OK';
-          wakeLockBtn.classList.remove('active-dark');
-        }
+        updateWakeLockButtonUI();
       });
     } catch (err) {
       wakeLockActive = false;
+      updateWakeLockButtonUI();
     } finally {
-      // Re-enable watchdog safety after browser state settles
-      setTimeout(() => { isTransitioningWakeLock = false; }, 250);
+      setTimeout(() => { isTransitioningWakeLock = false; }, 200);
     }
   }
 }
@@ -599,6 +650,8 @@ async function requestWakeLock(isUserAction = false) {
 async function releaseWakeLock(isUserAction = false) {
   if (isUserAction) userPrefersWakeLock = false;
   wakeLockActive = false;
+  updateWakeLockButtonUI();
+
   if (wakeLockSentinel) {
     try {
       isTransitioningWakeLock = true;
@@ -606,23 +659,11 @@ async function releaseWakeLock(isUserAction = false) {
     } catch (err) {}
     wakeLockSentinel = null;
   }
-  if (wakeLockBtn) {
-    wakeLockBtn.textContent = '🔋 Sleep: OK';
-    wakeLockBtn.classList.remove('active-dark');
-  }
-  
-  // Re-enable watchdog safety after browser state settles
-  setTimeout(() => { isTransitioningWakeLock = false; }, 250);
-
-  // Ensure audio playback continues naturally on the browser's audio thread
-  if (isPlaying && rainPlayer.paused) {
-    rainPlayer.play().catch(() => {});
-  }
+  setTimeout(() => { isTransitioningWakeLock = false; }, 200);
 }
 
 if (wakeLockBtn) {
-  wakeLockBtn.textContent = wakeLockActive ? '⚡ Screen: ON' : '🔋 Sleep: OK';
-  wakeLockBtn.classList.toggle('active-dark', wakeLockActive);
+  updateWakeLockButtonUI();
   wakeLockBtn.addEventListener('click', async () => {
     triggerHaptic([35]);
     if (wakeLockActive || userPrefersWakeLock) {
@@ -630,15 +671,16 @@ if (wakeLockBtn) {
     } else {
       await requestWakeLock(true);
     }
+    saveSettingsToStorage();
   });
 }
 
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') {
+    if (userPrefersWakeLock) {
+      requestWakeLock(false);
+    }
     if (isPlaying) {
-      if (userPrefersWakeLock) {
-        requestWakeLock(false);
-      }
       if (pendingHiddenRebuild) {
         pendingHiddenRebuild = false;
         rebuildRainTrackNow(true);
@@ -660,7 +702,6 @@ function triggerHaptic(pattern = [60]) {
     try { navigator.vibrate(pattern); } catch (e) {}
   }
 }
-
 
 // --- 6. MULTI-SOUND ALARM DEFINITIONS ---
 const ALARM_SOUND_PROFILES = {
@@ -727,7 +768,6 @@ let alarms = [
   { id: 1, time: '07:00', sound: 'chimes', enabled: true, snoozeUntil: null, lastTriggeredKey: null }
 ];
 
-// Load saved alarms from localStorage
 try {
   const savedAlarmsRaw = localStorage.getItem(STORAGE_KEYS.ALARMS);
   if (savedAlarmsRaw) {
@@ -964,9 +1004,6 @@ const foliageSlider = document.getElementById('foliageVol');
 const distanceSlider = document.getElementById('distanceSlider');
 const depthSlider = document.getElementById('depthVol');
 
-/**
- * Saves all current slider positions, location, active surface modifiers, and alarm inputs
- */
 function saveSettingsToStorage() {
   try {
     const state = {
@@ -979,6 +1016,7 @@ function saveSettingsToStorage() {
       distance: distanceSlider ? Number(distanceSlider.value) : 50,
       depth: depthSlider ? Number(depthSlider.value) : 60,
       isNaturalCycle: Boolean(isNaturalCycle),
+      userPrefersWakeLock: Boolean(userPrefersWakeLock),
       alarmDraftTime: alarmTimeInput ? alarmTimeInput.value : '07:00',
       alarmDraftSound: alarmSoundSelect ? alarmSoundSelect.value : 'chimes'
     };
@@ -986,9 +1024,6 @@ function saveSettingsToStorage() {
   } catch (e) {}
 }
 
-/**
- * Restores saved location, surface modifiers, sliders, and cycle state on startup
- */
 function loadSettingsFromStorage() {
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.SETTINGS);
@@ -1018,6 +1053,11 @@ function loadSettingsFromStorage() {
 
     if (alarmTimeInput && state.alarmDraftTime) alarmTimeInput.value = state.alarmDraftTime;
     if (alarmSoundSelect && state.alarmDraftSound) alarmSoundSelect.value = state.alarmDraftSound;
+
+    if (typeof state.userPrefersWakeLock === 'boolean') {
+      userPrefersWakeLock = state.userPrefersWakeLock;
+      updateWakeLockButtonUI();
+    }
 
     if (typeof state.isNaturalCycle === 'boolean') {
       isNaturalCycle = state.isNaturalCycle;
@@ -1400,7 +1440,7 @@ function startGentleAlarm(alarmId = null, soundKey = null) {
   if (isAlarmRinging) return;
   if (isMaxVolPreview) stopMaxVolPreview();
 
-  requestWakeLock();
+  requestWakeLock(false);
   triggerHaptic([120, 60, 120]);
   isAlarmRinging = true;
   activeRingingAlarmId = alarmId;
@@ -1471,7 +1511,7 @@ if (testAlarmBtn) {
 
 // --- 11. DRAMATIC WEATHER SCENARIO MODIFIERS ---
 const WEATHER_MODIFIERS = [
-  { name: 'Light Passing Mist', bedScale: 0.48, toneScale: 0.78, dropScale: 0.55, distOffset: +22, depthScale: 0.65, volScale: 0.82, duration: 42000 },
+  { name: 'Light Passing Mist',  bedScale: 0.48, toneScale: 0.78, dropScale: 0.55, distOffset: +22, depthScale: 0.65, volScale: 0.82, duration: 42000 },
   { name: 'Steady Night Shower', bedScale: 1.00, toneScale: 1.00, dropScale: 1.00, distOffset: 0,   depthScale: 1.00, volScale: 1.00, duration: 55000 },
   { name: 'Heavy Downpour',      bedScale: 1.35, toneScale: 1.25, dropScale: 1.30, distOffset: -18, depthScale: 1.40, volScale: 1.15, duration: 48000 },
   { name: 'Post-Storm Drips',    bedScale: 0.32, toneScale: 0.85, dropScale: 1.25, distOffset: -14, depthScale: 0.60, volScale: 0.86, duration: 40000 }
@@ -1521,7 +1561,7 @@ if (powerBtn) {
       rainPlayer.pause();
       powerBtn.textContent = '▶ Start';
       powerBtn.classList.remove('active');
-      releaseWakeLock();
+      if (!userPrefersWakeLock) releaseWakeLock(false);
       setupMediaSession();
     } else {
       isPlaying = true;
@@ -1536,14 +1576,14 @@ if (powerBtn) {
         const p = rainPlayer.play();
         if (p !== undefined) {
           p.then(() => {
-            requestWakeLock();
+            if (userPrefersWakeLock) requestWakeLock(false);
             setupMediaSession();
           }).catch(() => {
             rebuildRainTrackNow(true);
           });
         }
       }
-      requestWakeLock();
+      if (userPrefersWakeLock) requestWakeLock(false);
       setupMediaSession();
     }
   });
@@ -1776,9 +1816,6 @@ function ensureThemeBarExists() {
   }
 }
 
-/**
- * Dynamically creates the Audio Output Source Selector Bar and routes rainPlayer + alarmPlayer
- */
 function ensureAudioOutputBarExists() {
   if (!synthPanel || document.getElementById('audioOutputBar')) return;
 
@@ -1836,7 +1873,6 @@ function ensureAudioOutputBarExists() {
 
     try {
       if (requestPermission) {
-        // Modern browsers unlock full speaker/Bluetooth names after selectAudioOutput or brief audio permission
         if (typeof navigator.mediaDevices.selectAudioOutput === 'function') {
           try {
             const picked = await navigator.mediaDevices.selectAudioOutput();
