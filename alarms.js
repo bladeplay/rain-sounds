@@ -1,89 +1,7 @@
 // =========================================================================
-// 2. ALARMS.JS - CLOCK, MULTI-ALARM SWELL ENGINE & DECOUPLED WAKE LOCK
+// 2. ALARMS.JS - CLOCK, MULTI-ALARM SWELL & DECOUPLED WAKE LOCK
 // =========================================================================
 
-let wakeLockSentinel = null;
-let wakeLockActive = false;
-let userPrefersWakeLock = false;
-let isTransitioningWakeLock = false;
-const wakeLockBtn = document.getElementById('wakeLockBtn');
-
-function triggerHaptic(pattern = [60]) {
-  if ('vibrate' in navigator) {
-    try { navigator.vibrate(pattern); } catch (e) {}
-  }
-}
-
-function updateWakeLockButtonUI() {
-  if (!wakeLockBtn) return;
-  const isKeepingScreenOn = Boolean(wakeLockActive || userPrefersWakeLock);
-  wakeLockBtn.textContent = isKeepingScreenOn ? '⚡ Screen: ON' : '🔋 Sleep: OK';
-  wakeLockBtn.classList.toggle('active-dark', isKeepingScreenOn);
-}
-
-async function requestWakeLock(isUserAction = false) {
-  if (isUserAction) userPrefersWakeLock = true;
-  updateWakeLockButtonUI();
-
-  if ('wakeLock' in navigator && document.visibilityState === 'visible') {
-    try {
-      isTransitioningWakeLock = true;
-      if (wakeLockSentinel) {
-        await wakeLockSentinel.release().catch(() => {});
-        wakeLockSentinel = null;
-      }
-      wakeLockSentinel = await navigator.wakeLock.request('screen');
-      wakeLockActive = true;
-      updateWakeLockButtonUI();
-
-      wakeLockSentinel.addEventListener('release', () => {
-        wakeLockActive = false;
-        updateWakeLockButtonUI();
-      });
-    } catch (err) {
-      wakeLockActive = false;
-      updateWakeLockButtonUI();
-    } finally {
-      setTimeout(() => { isTransitioningWakeLock = false; }, 200);
-    }
-  }
-}
-
-async function releaseWakeLock(isUserAction = false) {
-  if (isUserAction) userPrefersWakeLock = false;
-  wakeLockActive = false;
-  updateWakeLockButtonUI();
-
-  if (wakeLockSentinel) {
-    try {
-      isTransitioningWakeLock = true;
-      await wakeLockSentinel.release();
-    } catch (err) {}
-    wakeLockSentinel = null;
-  }
-  setTimeout(() => { isTransitioningWakeLock = false; }, 200);
-}
-
-// --- MULTI-ALARM MANAGER & CLOCK ---
-const clockTimeEl = document.getElementById('clockTime');
-const clockSecondsEl = document.getElementById('clockSeconds');
-const clockDateEl = document.getElementById('clockDate');
-const clockZoneEl = document.getElementById('clockZone');
-const fullscreenOverlay = document.getElementById('fullscreenAlarmOverlay');
-const overlayClockTime = document.getElementById('overlayClockTime');
-const overlaySwellText = document.getElementById('overlaySwellText');
-const overlaySwellFill = document.getElementById('overlaySwellFill');
-const giantSnoozeBtn = document.getElementById('giantSnoozeBtn');
-const giantStopBtn = document.getElementById('giantStopBtn');
-
-const alarmTimeInput = document.getElementById('alarmTimeInput');
-const alarmSoundSelect = document.getElementById('alarmSoundSelect');
-const addAlarmBtn = document.getElementById('addAlarmBtn');
-const testAlarmBtn = document.getElementById('testAlarmBtn');
-const testMaxVolBtn = document.getElementById('testMaxVolBtn');
-const alarmsListEl = document.getElementById('alarmsList');
-
-const SWELL_DURATION_SECONDS = 60;
 let isAlarmRinging = false;
 let isMaxVolPreview = false;
 let maxVolTimeout = null;
@@ -92,9 +10,6 @@ let activeRingingSound = 'chimes';
 let swellUiInterval = null;
 let alarmSwellTimer = null;
 let alarmStartTimeMs = 0;
-let currentAlarmBlob = null;
-let currentAlarmBlobUrl = null;
-let isAudioUnlocked = false;
 
 let alarms = [
   { id: 1, time: '07:00', sound: 'chimes', enabled: true, snoozeUntil: null, lastTriggeredKey: null }
@@ -150,9 +65,7 @@ function renderAlarms() {
         <span class="alarm-item-badge">${snoozeText}</span>
       </div>
       <div class="alarm-item-actions">
-        <button class="toggle-pill ${a.enabled ? 'on' : ''}" data-id="${a.id}">
-          ${a.enabled ? 'ON' : 'OFF'}
-        </button>
+        <button class="toggle-pill ${a.enabled ? 'on' : ''}" data-id="${a.id}">${a.enabled ? 'ON' : 'OFF'}</button>
         <button class="delete-alarm-btn" data-del="${a.id}">✕</button>
       </div>
     `;
