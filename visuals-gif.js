@@ -1,5 +1,5 @@
 // =========================================================================
-// 3. VISUALS-GIF.JS - THEMES, CANVAS LIGHTNING, OUTPUT ROUTER & KLIPY/GIPHY
+// 3. VISUALS-GIF.JS - THEMES, CANVAS LIGHTNING, OUTPUT ROUTER & GIF WALLPAPER PRESETS
 // =========================================================================
 
 const THEME_CONFIGS = {
@@ -95,16 +95,6 @@ const THEME_CONFIGS = {
   }
 };
 
-let currentTheme = 'midnight';
-let currentActiveBgUrl = '';
-let selectedAudioSinkId = 'default';
-let lightningFlashAlpha = 0;
-
-try {
-  currentTheme = localStorage.getItem(STORAGE_KEYS.THEME) || 'midnight';
-  selectedAudioSinkId = localStorage.getItem(STORAGE_KEYS.SINK_ID) || 'default';
-} catch (e) {}
-
 function ensureThemeBarExists(synthPanel) {
   if (!document.getElementById('themeSelector') && synthPanel) {
     const headerEl = synthPanel.querySelector('.header');
@@ -146,7 +136,7 @@ function applyTheme(themeKey) {
   try {
     localStorage.setItem(STORAGE_KEYS.THEME, themeKey);
   } catch (e) {}
-  
+
   const metaEl = document.getElementById('metaThemeColor') || document.querySelector('meta[name="theme-color"]');
   if (metaEl) {
     metaEl.setAttribute('content', cfg.metaColor);
@@ -284,6 +274,7 @@ function ensureAudioOutputBarExists(synthPanel, rainPlayer, alarmPlayer, thunder
 // Single Unified Canvas Rain Visualizer
 const canvas = document.getElementById('rainCanvas');
 const ctx = canvas ? canvas.getContext('2d') : null;
+
 let drops = [];
 
 function resizeCanvas() {
@@ -319,7 +310,7 @@ if (canvas && ctx) {
         ctx.fillRect(0, 0, canvas.width, canvas.height);
       }
 
-      if (lightningFlashAlpha > 0.005 && !isDimmed) {
+      if (lightningFlashAlpha > 0.005 && (typeof isDimmed === 'undefined' || !isDimmed)) {
         const flashRgb = currentTheme === 'capri' ? '0, 229, 255' : (currentTheme === 'oled' ? '239, 68, 68' : '215, 232, 255');
         ctx.fillStyle = `rgba(${flashRgb}, ${lightningFlashAlpha.toFixed(3)})`;
         ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -335,6 +326,7 @@ if (canvas && ctx) {
         ? Math.max(0.22, 1.0 - (getAlarmSwellProgress() * 0.78))
         : 1.0;
       const intensity = baseIntensity * duckFactor;
+
       const activeCount = Math.floor(drops.length * intensity);
 
       for (let i = 0; i < activeCount; i++) {
@@ -348,7 +340,7 @@ if (canvas && ctx) {
           : d.alpha * (0.55 + intensity * 0.75);
 
         ctx.strokeStyle = `rgba(${rgb}, ${alphaVal})`;
-        ctx.lineWidth = (currentLocation === 'window' || currentTheme === 'capri') ? 1.35 : 1;
+        ctx.lineWidth = (typeof currentLocation !== 'undefined' && currentLocation === 'window' || currentTheme === 'capri') ? 1.35 : 1;
         ctx.beginPath();
         ctx.moveTo(d.x, d.y);
         ctx.lineTo(d.x, d.y + d.length * (0.7 + intensity * 0.5));
@@ -363,15 +355,16 @@ if (canvas && ctx) {
     }
     requestAnimationFrame(animateNightRain);
   }
+
   animateNightRain();
 }
 
 function triggerLightningFlash(intensity = 0.22) {
-  if (isDimmed || document.visibilityState !== 'visible') return;
+  if ((typeof isDimmed !== 'undefined' && isDimmed) || document.visibilityState !== 'visible') return;
   lightningFlashAlpha = intensity;
 }
 
-// --- GIF WALLPAPER PRESETS & PARSER ---
+// --- GIF Wallpaper Presets ---
 const PRESET_GIFS = {
   rain: [
     {
@@ -493,7 +486,6 @@ const valBgOpacity = document.getElementById('val-bg-opacity');
 const clearBgBtn = document.getElementById('clearBgBtn');
 const gifCategoryTabs = document.getElementById('gifCategoryTabs');
 const gifGrid = document.getElementById('gifGrid');
-
 const gifSearchInput = document.getElementById('gifSearchInput');
 const clearGifSearchBtn = document.getElementById('clearGifSearchBtn');
 const tabSearch = document.getElementById('tabSearch');
@@ -731,7 +723,7 @@ function renderCurrentGifGrid() {
   if (!gifGrid) return;
   gifGrid.innerHTML = '';
 
-  if (isSearchingGifs && (currentGifCategory === 'search' || currentGifCategory === 'trending')) {
+  if (isSearchingGifs && (currentTheme === 'search' || currentTheme === 'trending')) {
     gifGrid.innerHTML = `
       <div class="gif-searching-notice">
         <div class="gif-spinner"></div>
@@ -742,18 +734,18 @@ function renderCurrentGifGrid() {
   }
 
   let listToRender = [];
-  if (currentGifCategory === 'favs') {
+  if (currentTheme === 'favs') {
     listToRender = favoriteGifs;
-  } else if (currentGifCategory === 'search') {
+  } else if (currentTheme === 'search') {
     listToRender = searchResultsGifs;
-  } else if (currentGifCategory === 'trending') {
+  } else if (currentTheme === 'trending') {
     listToRender = trendingRainGifs;
   } else {
-    listToRender = PRESET_GIFS[currentGifCategory] || [];
+    listToRender = PRESET_GIFS[currentTheme] || [];
   }
 
   if (listToRender.length === 0) {
-    if (currentGifCategory === 'search') {
+    if (currentTheme === 'search') {
       gifGrid.innerHTML = `<div class="gif-empty-notice">No GIFs found for "${activeSearchQuery}". Try keywords like <em>anime rain, lofi bedroom, cyberpunk, pixel</em> or paste a Klipy/Giphy link.</div>`;
     } else {
       gifGrid.innerHTML = `<div class="gif-empty-notice">No favorites yet! Tap 🤍 on any GIF or paste a Klipy link above to bookmark wallpapers.</div>`;
@@ -804,7 +796,7 @@ function handleGifSearchInput() {
   if (!query) {
     clearTimeout(searchDebounceTimer);
     isSearchingGifs = false;
-    currentGifCategory = 'favs';
+    currentTheme = 'favs';
     if (tabSearch) tabSearch.style.display = 'none';
     if (gifCategoryTabs) {
       gifCategoryTabs.querySelectorAll('.cat-tab').forEach(t => {
@@ -815,7 +807,7 @@ function handleGifSearchInput() {
     return;
   }
 
-  currentGifCategory = 'search';
+  currentTheme = 'search';
   if (tabSearch) {
     tabSearch.style.display = 'inline-block';
     tabSearch.textContent = `🔍 "${query.slice(0, 12)}${query.length > 12 ? '…' : ''}"`;
