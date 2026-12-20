@@ -2,6 +2,7 @@
 // 1. AUDIO-DSP.JS - 24kHz SPATIAL RAIN, SURFACES & N-WAVE THUNDER SYNTHESIS
 // =========================================================================
 
+// --- Shared Constants ---
 const SAMPLE_RATE = 24000;
 const BLOCK_SECONDS = 20.0;
 const CHAIN_BLOCKS = 18; // 6-minute chained loop for mobile lock-screen stability
@@ -100,17 +101,40 @@ const ALARM_SOUND_PROFILES = {
   }
 };
 
-/**
- * Synthesizes realistic multi-segment N-wave thunder with frequency dispersion,
- * jagged bolt-channel arrivals, sub-bass chest thump, and stereo horizon echoes.
- */
+// --- Shared Global State Variables ---
+let currentRainBlob = null;
+let currentRainBlobUrl = null;
+let previousRainBlobUrl = null;
+let currentAlarmBlob = null;
+let currentAlarmBlobUrl = null;
+let currentThunderBlobUrl = null;
+let isAudioUnlocked = false;
+let pendingHiddenRebuild = false;
+let isSwappingRainSource = false;
+let isTransitioningWakeLock = false;
+
+let isPlaying = false;
+let isDimmed = false;
+let currentLocation = 'night';
+let activeSurfaces = new Set(['none']);
+let isNaturalCycle = false;
+let weatherCycleTimer = null;
+let currentPhaseIndex = 1;
+let currentThunderMode = 'off';
+let thunderAutoTimer = null;
+let lightningFlashAlpha = 0;
+let weatherEnvelopeScale = 1.0;
+let selectedAudioSinkId = 'default';
+
+let currentTheme = 'midnight';
+let currentActiveBgUrl = '';
+
+// --- Audio DSP Functions ---
 function synthesizePhysicalThunderIntoBuffers(chL, chR, sr, startSampleOffset, mode, distNorm, depthNorm, isCircular = false) {
   const totalLen = chL.length;
   const proximity = 1.0 - distNorm;
-
   const startPan = (Math.random() * 2 - 1) * 0.72;
   const endPan = Math.max(-0.85, Math.min(0.85, startPan + (Math.random() * 2 - 1) * 0.6));
-
   const numSegments = mode === 'storm' ? 18 : (mode === 'rolling' ? 15 : 11);
   const maxDurationSec = mode === 'storm' ? 8.2 : (mode === 'rolling' ? 7.8 : 7.2);
   const durSamples = Math.min(isCircular ? totalLen : totalLen - startSampleOffset, Math.floor(sr * maxDurationSec));
@@ -118,27 +142,18 @@ function synthesizePhysicalThunderIntoBuffers(chL, chR, sr, startSampleOffset, m
 
   const tL = new Float32Array(durSamples);
   const tR = new Float32Array(durSamples);
-
   const segments = [];
   let cursorSec = mode === 'storm' ? 0.02 : (mode === 'rolling' ? 0.08 : 0.18);
 
   for (let s = 0; s < numSegments; s++) {
     const normIdx = s / numSegments;
     const segStart = cursorSec;
-    const segAttack = mode === 'storm' && s < 3
-      ? 0.004 + Math.random() * 0.012
-      : (0.025 + normIdx * 0.18 + Math.random() * 0.08);
+    const segAttack = mode === 'storm' && s < 3 ? 0.004 + Math.random() * 0.012 : (0.025 + normIdx * 0.18 + Math.random() * 0.08);
     const segDecay = 0.18 + normIdx * 0.85 + Math.random() * 0.35;
-
     let segAmp = Math.pow(1.0 - normIdx * 0.72, 1.35) * (0.55 + Math.random() * 0.65);
     if (s === 0 && mode === 'storm') segAmp = 1.25;
     if (s === 2 || s === 5) segAmp *= 1.30;
-
-    const startCutoff = mode === 'distant'
-      ? (180 - normIdx * 115)
-      : mode === 'storm'
-      ? (2400 * Math.pow(0.22, normIdx) + 65)
-      : (980 * Math.pow(0.28, normIdx) + 55);
+    const startCutoff = mode === 'distant' ? (180 - normIdx * 115) : mode === 'storm' ? (2400 * Math.pow(0.22, normIdx) + 65) : (980 * Math.pow(0.28, normIdx) + 55);
     const endCutoff = Math.max(38, startCutoff * 0.28);
 
     segments.push({
@@ -150,7 +165,6 @@ function synthesizePhysicalThunderIntoBuffers(chL, chR, sr, startSampleOffset, m
       fEnd: endCutoff,
       pan: startPan + (endPan - startPan) * normIdx + (Math.random() * 0.24 - 0.12)
     });
-
     cursorSec += 0.06 + normIdx * 0.38 + Math.random() * 0.22;
     if (cursorSec > maxDurationSec - 1.2) break;
   }
@@ -169,7 +183,6 @@ function synthesizePhysicalThunderIntoBuffers(chL, chR, sr, startSampleOffset, m
     for (let i = 0; i < segSamples; i++) {
       const idx = seg.startIdx + i;
       if (idx >= durSamples) break;
-
       const prog = i / segSamples;
       const currCutoff = seg.fEnd + (seg.fStart - seg.fEnd) * Math.pow(1.0 - prog, 1.8);
       const f = Math.min(0.65, 2 * Math.sin((Math.PI * currCutoff) / sr));
@@ -177,31 +190,20 @@ function synthesizePhysicalThunderIntoBuffers(chL, chR, sr, startSampleOffset, m
 
       const wL = Math.random() * 2 - 1;
       const wR = Math.random() * 2 - 1;
-
       const shockL = wL * Math.abs(wL) * 0.65 + brownL * 0.35;
       const shockR = wR * Math.abs(wR) * 0.65 + brownR * 0.35;
-
       brownL = (brownL + wL * 0.12) * 0.985;
       brownR = (brownR + wR * 0.12) * 0.985;
 
       svfLowL += f * svfBandL;
-      const highL = shockL - svfLowL - q * svfBandL;
-      svfBandL += f * highL;
-
+      svfBandL += f * (shockL - svfLowL - q * svfBandL);
       svfLowR += f * svfBandR;
-      const highR = shockR - svfLowR - q * svfBandR;
-      svfBandR += f * highR;
+      svfBandR += f * (shockR - svfLowR - q * svfBandR);
 
-      let env = 1.0;
-      if (i < seg.attackSamples) {
-        env = Math.pow(i / seg.attackSamples, 0.6);
-      } else {
-        env = envDecay;
-        envDecay *= decayRate;
-      }
+      let env = i < seg.attackSamples ? Math.pow(i / seg.attackSamples, 0.6) : envDecay;
+      if (i >= seg.attackSamples) envDecay *= decayRate;
 
       const turb = 0.65 + 0.35 * Math.sin(i * 0.0085 + sIdx * 2.1) * Math.cos(i * 0.0023);
-
       subPhase1 += (2 * Math.PI * 46) / sr;
       subPhase2 += (2 * Math.PI * 68) / sr;
       const subBoom = (Math.sin(subPhase1) * 0.65 + Math.sin(subPhase2) * 0.35) * 0.28 * env;
@@ -219,7 +221,6 @@ function synthesizePhysicalThunderIntoBuffers(chL, chR, sr, startSampleOffset, m
   const tap3 = Math.floor(sr * 0.463);
   let echoLpL = 0, echoLpR = 0;
   const echoAlpha = 0.14;
-
   const masterScale = (mode === 'storm' ? 0.95 : (mode === 'rolling' ? 0.78 : 0.58)) * (0.75 + depthNorm * 0.45);
 
   for (let i = 0; i < durSamples; i++) {
@@ -244,16 +245,12 @@ function synthesizePhysicalThunderIntoBuffers(chL, chR, sr, startSampleOffset, m
   }
 }
 
-/**
- * Generates an on-demand 3D stereo thunderclap WAV blob
- */
 function generateThunderStrikeWavBlob(mode = 'rolling', distVal = 45, depthVal = 65) {
   const sr = SAMPLE_RATE;
   const dur = mode === 'storm' ? 8.5 : (mode === 'rolling' ? 8.0 : 7.5);
   const numSamples = Math.floor(sr * dur);
   const chL = new Float32Array(numSamples);
   const chR = new Float32Array(numSamples);
-
   synthesizePhysicalThunderIntoBuffers(chL, chR, sr, 0, mode, distVal / 100, depthVal / 100, false);
 
   const blockAlign = 4;
@@ -285,13 +282,9 @@ function generateThunderStrikeWavBlob(mode = 'rolling', distVal = 45, depthVal =
     view.setInt16(offset, sR < 0 ? sR * 0x8000 : sR * 0x7FFF, true);
     offset += 2;
   }
-
   return new Blob([buf], { type: 'audio/wav' });
 }
 
-/**
- * Generates the 6-minute seamless circular rain + surface + embedded thunder WAV blob
- */
 function generateSeamlessRainWavBlob(params) {
   const sr = SAMPLE_RATE;
   const numSamples = Math.floor(sr * BLOCK_SECONDS);
@@ -309,7 +302,6 @@ function generateSeamlessRainWavBlob(params) {
   const proximity = 1.0 - distNorm;
   const distAtten = 0.30 + (proximity * 0.85);
   const airDamp = 0.42 + (proximity * 0.68);
-
   const fadeSamples = Math.floor(sr * 1.5);
   const totalGen = numSamples + fadeSamples;
 
@@ -486,11 +478,6 @@ function generateSeamlessRainWavBlob(params) {
             const delay1 = Math.floor(sr * (0.045 + Math.random() * 0.065));
             const f1 = 580 + Math.random() * 460;
             addPhysicalDrop((startIdx + delay1) % numSamples, f1, f1 * 1.38, 0.028, 0.12 * vel, gainL, gainR, 0.25);
-            if (Math.random() < 0.45) {
-              const delay2 = delay1 + Math.floor(sr * (0.050 + Math.random() * 0.060));
-              const f2 = 720 + Math.random() * 520;
-              addPhysicalDrop((startIdx + delay2) % numSamples, f2, f2 * 1.45, 0.024, 0.085 * vel, gainR, gainL, 0.15);
-            }
           }
         }
       } else if (surfKey === 'puddle') {
@@ -506,10 +493,6 @@ function generateSeamlessRainWavBlob(params) {
           const startFreq = 260 + Math.random() * 220;
           const endFreq = startFreq * (1.75 + Math.random() * 0.65);
           addPhysicalDrop(bubbleStart, startFreq, endFreq, 0.044, 0.21 * vel, gainL, gainR, 0);
-          if (Math.random() < 0.45) {
-            const ripStart = (bubbleStart + Math.floor(sr * 0.022)) % numSamples;
-            addPhysicalDrop(ripStart, endFreq * 0.85, endFreq * 1.25, 0.030, 0.10 * vel, gainL, gainR, 0);
-          }
         }
       } else if (surfKey === 'glass') {
         const hits = Math.floor(740 * foliageNorm * timeScale);
@@ -522,10 +505,6 @@ function generateSeamlessRainWavBlob(params) {
           addPhysicalDrop(startIdx, glassFreq, glassFreq * 0.58, 0.011, 0.17 * vel, gainL, gainR, 0.65);
           const frameFreq = 310 + Math.random() * 210;
           addPhysicalDrop(startIdx, frameFreq, frameFreq * 0.52, 0.024, 0.18 * vel, gainL, gainR, 0);
-          if (Math.random() < 0.35) {
-            const slideDelay = Math.floor(sr * (0.018 + Math.random() * 0.025));
-            addPhysicalDrop((startIdx + slideDelay) % numSamples, glassFreq * 1.12, glassFreq * 0.68, 0.009, 0.11 * vel, gainL, gainR, 0.4);
-          }
         }
       } else if (surfKey === 'tin') {
         const hits = Math.floor(580 * foliageNorm * timeScale);
@@ -537,8 +516,6 @@ function generateSeamlessRainWavBlob(params) {
           const baseMetal = 390 + Math.random() * 340;
           addPhysicalDrop(startIdx, baseMetal, baseMetal * 0.92, 0.052, 0.15 * vel, gainL, gainR, 0.45);
           addPhysicalDrop(startIdx, baseMetal * 1.51, baseMetal * 1.44, 0.034, 0.11 * vel, gainL, gainR, 0);
-          addPhysicalDrop(startIdx, baseMetal * 2.18, baseMetal * 2.05, 0.022, 0.08 * vel, gainL, gainR, 0);
-          addPhysicalDrop(startIdx, 1850 + Math.random() * 750, 1150, 0.010, 0.09 * vel, gainL, gainR, 0.5);
         }
       } else if (surfKey === 'stone') {
         const hits = Math.floor(660 * foliageNorm * timeScale);
@@ -549,8 +526,6 @@ function generateSeamlessRainWavBlob(params) {
           const vel = (0.35 + 0.65 * Math.pow(Math.random(), 1.3)) * baseSurfaceGain;
           const stoneFreq = 480 + Math.random() * 340;
           addPhysicalDrop(startIdx, stoneFreq, stoneFreq * 0.42, 0.015, 0.17 * vel, gainL, gainR, 0.85);
-          const splashFreq = 1180 + Math.random() * 720;
-          addPhysicalDrop(startIdx, splashFreq, splashFreq * 0.64, 0.012, 0.13 * vel, gainL, gainR, 0.70);
         }
       } else if (surfKey === 'shingles') {
         const hits = Math.floor(760 * foliageNorm * timeScale);
@@ -593,7 +568,6 @@ function generateSeamlessRainWavBlob(params) {
     chR[i] += revLpR * verbMix;
   }
 
-  // Embedded lock-screen physical thunder
   if (thunderMode !== 'off') {
     const eventsToBake = thunderMode === 'storm' ? 2 : 1;
     for (let ev = 0; ev < eventsToBake; ev++) {
@@ -632,6 +606,7 @@ function generateSeamlessRainWavBlob(params) {
   const pcmView = new DataView(pcmBuffer);
   let offset = 0;
   const warmGain = 1.75;
+
   for (let i = 0; i < numSamples; i++) {
     const sL = Math.tanh(chL[i] * warmGain) * 0.95;
     const sR = Math.tanh(chR[i] * warmGain) * 0.95;
@@ -647,9 +622,6 @@ function generateSeamlessRainWavBlob(params) {
   return new Blob(parts, { type: 'audio/wav' });
 }
 
-/**
- * Generates the harmonic alarm loop WAV blob
- */
 function buildAlarmLoopWavBlob(profile) {
   const sr = SAMPLE_RATE;
   const dur = 14.0;
