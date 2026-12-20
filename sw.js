@@ -1,44 +1,32 @@
-const CACHE_NAME = 'night-rain-v6-unified';
+const CACHE_NAME = 'night-rain-v7-unified';
 
 const ASSETS = [
   './',
   './index.html',
   './style.css',
-  './app.js?v=4hr',
+  './app.js',
   './manifest.json'
 ];
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
-  event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(ASSETS))
-  );
+  event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(ASSETS)));
 });
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
-    )
+    caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))))
   );
   self.clients.claim();
 });
 
-// Network-First strategy with hard-bypass for external APIs, CDNs, and CORS proxies
 self.addEventListener('fetch', (event) => {
   const requestUrl = new URL(event.request.url);
 
-  // 1. Never intercept external domains (AllOrigins, Giphy, Klipy, Unsplash, etc.)
-  if (requestUrl.origin !== self.location.origin) {
-    return;
-  }
+  // Bypass external requests (Giphy, Klipy, AllOrigins, Tenor, Unsplash)
+  if (requestUrl.origin !== self.location.origin) return;
+  if (event.request.method !== 'GET' || !requestUrl.protocol.startsWith('http')) return;
 
-  // 2. Never intercept non-GET or non-HTTP requests (e.g., chrome-extension://, blob:, data:)
-  if (event.request.method !== 'GET' || !requestUrl.protocol.startsWith('http')) {
-    return;
-  }
-
-  // 3. Network-First strategy for local app files with safe fallback
   event.respondWith(
     fetch(event.request)
       .then((response) => {
@@ -49,13 +37,7 @@ self.addEventListener('fetch', (event) => {
         return response;
       })
       .catch(() => {
-        return caches.match(event.request).then((cachedResponse) => {
-          if (cachedResponse) return cachedResponse;
-          return new Response('Offline / Not Found', {
-            status: 404,
-            statusText: 'Not Found'
-          });
-        });
+        return caches.match(event.request).then((cached) => cached || new Response('Not found', { status: 404 }));
       })
   );
 });
