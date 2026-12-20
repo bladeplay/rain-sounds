@@ -1,4 +1,4 @@
-const CACHE_NAME = 'night-rain-v5-spatial';
+const CACHE_NAME = 'night-rain-v6-unified';
 
 const ASSETS = [
   './',
