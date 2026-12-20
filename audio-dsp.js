@@ -1,11 +1,10 @@
 // =========================================================================
-// 1. AUDIO-DSP.JS - 24kHz SPATIAL RAIN, SURFACES & N-WAVE THUNDER SYNTHESIS
+// 1. AUDIO-DSP.JS - CORE DSP, LOCATIONS, SURFACES & N-WAVE THUNDER
 // =========================================================================
 
-// --- Shared Constants ---
 const SAMPLE_RATE = 24000;
 const BLOCK_SECONDS = 20.0;
-const CHAIN_BLOCKS = 18; // 6-minute chained loop for mobile lock-screen stability
+const CHAIN_BLOCKS = 18;
 
 const STORAGE_KEYS = {
   ALARMS: 'gnr_alarms_v1',
@@ -19,13 +18,13 @@ const STORAGE_KEYS = {
 };
 
 const SURFACES = {
-  none: { id: 'none', label: '🌌 Open Night Air', hint: 'Pure Binaural Sky Wash & Deep Horizon Warmth' },
-  foliage: { id: 'foliage', label: '🌿 Wet Foliage', hint: 'Broadleaf Thwacks & Multi-Tier Canopy Drips' },
-  puddle: { id: 'puddle', label: '🌊 Forest Puddle', hint: 'Deep Liquid Plops & Rising Bubble Cavities' },
-  glass: { id: 'glass', label: '🪟 Window Glass', hint: 'Close Pane Ticks + Muffled Interior Room Warmth' },
-  tin: { id: 'tin', label: '🥫 Roof Tin', hint: 'Resonant Corrugated Metal Overhang Drops' },
-  stone: { id: 'stone', label: '🪨 Stone Slab', hint: 'Heavy Wet Patio Stone Knocks & Splatter' },
-  shingles: { id: 'shingles', label: '🪨 Shingles', hint: 'Overhead Slate Shingles & Booming Attic Rafters' }
+  none: { id: 'none', label: 'Open Night Air', hint: 'Pure Binaural Sky Wash & Deep Horizon Warmth' },
+  foliage: { id: 'foliage', label: 'Wet Foliage', hint: 'Broadleaf Thwacks & Multi-Tier Canopy Drips' },
+  puddle: { id: 'puddle', label: 'Forest Puddle', hint: 'Deep Liquid Plops & Rising Bubble Cavities' },
+  glass: { id: 'glass', label: 'Window Glass', hint: 'Close Pane Ticks + Muffled Interior Room Warmth' },
+  tin: { id: 'tin', label: 'Roof Tin', hint: 'Resonant Corrugated Metal Overhang Drops' },
+  stone: { id: 'stone', label: 'Stone Slab', hint: 'Heavy Wet Patio Stone Knocks & Splatter' },
+  shingles: { id: 'shingles', label: 'Shingles', hint: 'Overhead Slate Shingles & Booming Attic Rafters' }
 };
 
 const LOCATIONS = {
@@ -101,40 +100,13 @@ const ALARM_SOUND_PROFILES = {
   }
 };
 
-// --- Shared Global State Variables ---
-let currentRainBlob = null;
-let currentRainBlobUrl = null;
-let previousRainBlobUrl = null;
-let currentAlarmBlob = null;
-let currentAlarmBlobUrl = null;
-let currentThunderBlobUrl = null;
-let isAudioUnlocked = false;
-let pendingHiddenRebuild = false;
-let isSwappingRainSource = false;
-let isTransitioningWakeLock = false;
-
-let isPlaying = false;
-let isDimmed = false;
-let currentLocation = 'night';
-let activeSurfaces = new Set(['none']);
-let isNaturalCycle = false;
-let weatherCycleTimer = null;
-let currentPhaseIndex = 1;
-let currentThunderMode = 'off';
-let thunderAutoTimer = null;
-let lightningFlashAlpha = 0;
-let weatherEnvelopeScale = 1.0;
-let selectedAudioSinkId = 'default';
-
-let currentTheme = 'midnight';
-let currentActiveBgUrl = '';
-
-// --- Audio DSP Functions ---
 function synthesizePhysicalThunderIntoBuffers(chL, chR, sr, startSampleOffset, mode, distNorm, depthNorm, isCircular = false) {
   const totalLen = chL.length;
   const proximity = 1.0 - distNorm;
+
   const startPan = (Math.random() * 2 - 1) * 0.72;
   const endPan = Math.max(-0.85, Math.min(0.85, startPan + (Math.random() * 2 - 1) * 0.6));
+
   const numSegments = mode === 'storm' ? 18 : (mode === 'rolling' ? 15 : 11);
   const maxDurationSec = mode === 'storm' ? 8.2 : (mode === 'rolling' ? 7.8 : 7.2);
   const durSamples = Math.min(isCircular ? totalLen : totalLen - startSampleOffset, Math.floor(sr * maxDurationSec));
@@ -142,6 +114,7 @@ function synthesizePhysicalThunderIntoBuffers(chL, chR, sr, startSampleOffset, m
 
   const tL = new Float32Array(durSamples);
   const tR = new Float32Array(durSamples);
+
   const segments = [];
   let cursorSec = mode === 'storm' ? 0.02 : (mode === 'rolling' ? 0.08 : 0.18);
 
@@ -150,9 +123,11 @@ function synthesizePhysicalThunderIntoBuffers(chL, chR, sr, startSampleOffset, m
     const segStart = cursorSec;
     const segAttack = mode === 'storm' && s < 3 ? 0.004 + Math.random() * 0.012 : (0.025 + normIdx * 0.18 + Math.random() * 0.08);
     const segDecay = 0.18 + normIdx * 0.85 + Math.random() * 0.35;
+
     let segAmp = Math.pow(1.0 - normIdx * 0.72, 1.35) * (0.55 + Math.random() * 0.65);
     if (s === 0 && mode === 'storm') segAmp = 1.25;
     if (s === 2 || s === 5) segAmp *= 1.30;
+
     const startCutoff = mode === 'distant' ? (180 - normIdx * 115) : mode === 'storm' ? (2400 * Math.pow(0.22, normIdx) + 65) : (980 * Math.pow(0.28, normIdx) + 55);
     const endCutoff = Math.max(38, startCutoff * 0.28);
 
@@ -165,6 +140,7 @@ function synthesizePhysicalThunderIntoBuffers(chL, chR, sr, startSampleOffset, m
       fEnd: endCutoff,
       pan: startPan + (endPan - startPan) * normIdx + (Math.random() * 0.24 - 0.12)
     });
+
     cursorSec += 0.06 + normIdx * 0.38 + Math.random() * 0.22;
     if (cursorSec > maxDurationSec - 1.2) break;
   }
@@ -183,20 +159,25 @@ function synthesizePhysicalThunderIntoBuffers(chL, chR, sr, startSampleOffset, m
     for (let i = 0; i < segSamples; i++) {
       const idx = seg.startIdx + i;
       if (idx >= durSamples) break;
+
       const prog = i / segSamples;
       const currCutoff = seg.fEnd + (seg.fStart - seg.fEnd) * Math.pow(1.0 - prog, 1.8);
+
       const f = Math.min(0.65, 2 * Math.sin((Math.PI * currCutoff) / sr));
       const q = 0.65;
 
       const wL = Math.random() * 2 - 1;
       const wR = Math.random() * 2 - 1;
+
       const shockL = wL * Math.abs(wL) * 0.65 + brownL * 0.35;
       const shockR = wR * Math.abs(wR) * 0.65 + brownR * 0.35;
+
       brownL = (brownL + wL * 0.12) * 0.985;
       brownR = (brownR + wR * 0.12) * 0.985;
 
       svfLowL += f * svfBandL;
       svfBandL += f * (shockL - svfLowL - q * svfBandL);
+
       svfLowR += f * svfBandR;
       svfBandR += f * (shockR - svfLowR - q * svfBandR);
 
@@ -204,6 +185,7 @@ function synthesizePhysicalThunderIntoBuffers(chL, chR, sr, startSampleOffset, m
       if (i >= seg.attackSamples) envDecay *= decayRate;
 
       const turb = 0.65 + 0.35 * Math.sin(i * 0.0085 + sIdx * 2.1) * Math.cos(i * 0.0023);
+
       subPhase1 += (2 * Math.PI * 46) / sr;
       subPhase2 += (2 * Math.PI * 68) / sr;
       const subBoom = (Math.sin(subPhase1) * 0.65 + Math.sin(subPhase2) * 0.35) * 0.28 * env;
@@ -221,6 +203,7 @@ function synthesizePhysicalThunderIntoBuffers(chL, chR, sr, startSampleOffset, m
   const tap3 = Math.floor(sr * 0.463);
   let echoLpL = 0, echoLpR = 0;
   const echoAlpha = 0.14;
+
   const masterScale = (mode === 'storm' ? 0.95 : (mode === 'rolling' ? 0.78 : 0.58)) * (0.75 + depthNorm * 0.45);
 
   for (let i = 0; i < durSamples; i++) {
@@ -245,46 +228,6 @@ function synthesizePhysicalThunderIntoBuffers(chL, chR, sr, startSampleOffset, m
   }
 }
 
-function generateThunderStrikeWavBlob(mode = 'rolling', distVal = 45, depthVal = 65) {
-  const sr = SAMPLE_RATE;
-  const dur = mode === 'storm' ? 8.5 : (mode === 'rolling' ? 8.0 : 7.5);
-  const numSamples = Math.floor(sr * dur);
-  const chL = new Float32Array(numSamples);
-  const chR = new Float32Array(numSamples);
-  synthesizePhysicalThunderIntoBuffers(chL, chR, sr, 0, mode, distVal / 100, depthVal / 100, false);
-
-  const blockAlign = 4;
-  const dataSize = numSamples * blockAlign;
-  const buf = new ArrayBuffer(44 + dataSize);
-  const view = new DataView(buf);
-  const writeStr = (o, s) => { for (let i = 0; i < s.length; i++) view.setUint8(o + i, s.charCodeAt(i)); };
-
-  writeStr(0, 'RIFF');
-  view.setUint32(4, 36 + dataSize, true);
-  writeStr(8, 'WAVE');
-  writeStr(12, 'fmt ');
-  view.setUint32(16, 16, true);
-  view.setUint16(20, 1, true);
-  view.setUint16(22, 2, true);
-  view.setUint32(24, sr, true);
-  view.setUint32(28, sr * 4, true);
-  view.setUint16(32, 4, true);
-  view.setUint16(34, 16, true);
-  writeStr(36, 'data');
-  view.setUint32(40, dataSize, true);
-
-  let offset = 44;
-  for (let i = 0; i < numSamples; i++) {
-    const sL = Math.max(-0.98, Math.min(0.98, chL[i]));
-    const sR = Math.max(-0.98, Math.min(0.98, chR[i]));
-    view.setInt16(offset, sL < 0 ? sL * 0x8000 : sL * 0x7FFF, true);
-    offset += 2;
-    view.setInt16(offset, sR < 0 ? sR * 0x8000 : sR * 0x7FFF, true);
-    offset += 2;
-  }
-  return new Blob([buf], { type: 'audio/wav' });
-}
-
 function generateSeamlessRainWavBlob(params) {
   const sr = SAMPLE_RATE;
   const numSamples = Math.floor(sr * BLOCK_SECONDS);
@@ -302,6 +245,7 @@ function generateSeamlessRainWavBlob(params) {
   const proximity = 1.0 - distNorm;
   const distAtten = 0.30 + (proximity * 0.85);
   const airDamp = 0.42 + (proximity * 0.68);
+
   const fadeSamples = Math.floor(sr * 1.5);
   const totalGen = numSamples + fadeSamples;
 
@@ -606,7 +550,6 @@ function generateSeamlessRainWavBlob(params) {
   const pcmView = new DataView(pcmBuffer);
   let offset = 0;
   const warmGain = 1.75;
-
   for (let i = 0; i < numSamples; i++) {
     const sL = Math.tanh(chL[i] * warmGain) * 0.95;
     const sR = Math.tanh(chR[i] * warmGain) * 0.95;
