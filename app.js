@@ -2,11 +2,6 @@
 // 4. APP.JS - CORE CONTROLLER, WAKE LOCK, WEATHER CYCLES & INITIALIZATION
 // =========================================================================
 
-// Clear any stale Service Worker caches so updates apply immediately
-if ('caches' in window) {
-  caches.keys().then(keys => keys.forEach(k => caches.delete(k))).catch(() => {});
-}
-
 // --- MEDIA SESSION & BACKGROUND WORKER CLOCK ---
 function setupMediaSession() {
   if (!('mediaSession' in navigator)) return;
@@ -39,21 +34,21 @@ function startBackgroundWorkerClock() {
     const worker = new Worker(URL.createObjectURL(blob));
     worker.onmessage = () => {
       ensureRainPlaying();
-      updateClockAndCheckAlarms();
+      if (typeof updateClockAndCheckAlarms === 'function') updateClockAndCheckAlarms();
     };
   } catch (e) {
     setInterval(() => {
       ensureRainPlaying();
-      updateClockAndCheckAlarms();
+      if (typeof updateClockAndCheckAlarms === 'function') updateClockAndCheckAlarms();
     }, 1000);
   }
 }
 
 // --- WAKE LOCK & SLEEP MODE (COMPLETELY DECOUPLED FROM AUDIO) ---
-let wakeLockSentinel = null;
-let wakeLockActive = false;
-let userPrefersWakeLock = false;
-const wakeLockBtn = document.getElementById('wakeLockBtn');
+var wakeLockSentinel = null;
+var wakeLockActive = false;
+var userPrefersWakeLock = false;
+var wakeLockBtn = document.getElementById('wakeLockBtn');
 
 function updateWakeLockButtonUI() {
   if (!wakeLockBtn) return;
@@ -135,11 +130,11 @@ document.addEventListener('visibilitychange', () => {
       ensureRainPlaying();
     }
   }
-  updateClockAndCheckAlarms();
+  if (typeof updateClockAndCheckAlarms === 'function') updateClockAndCheckAlarms();
 });
 
 // --- HIGH-CONTRAST PHYSICAL SURFACES, LOCATIONS & PERSISTENT SETTINGS ---
-const SURFACES = {
+var SURFACES = {
   none: { id: 'none', label: '🌌 Open Night Air', hint: 'Pure Binaural Sky Wash & Deep Horizon Warmth' },
   foliage: { id: 'foliage', label: '🌿 Wet Foliage', hint: 'Broadleaf Thwacks & Multi-Tier Canopy Drips' },
   puddle: { id: 'puddle', label: '🌊 Forest Puddle', hint: 'Deep Liquid Plops & Rising Bubble Cavities' },
@@ -149,7 +144,7 @@ const SURFACES = {
   shingles: { id: 'shingles', label: '🪨 Shingles', hint: 'Overhead Slate Shingles & Booming Attic Rafters' }
 };
 
-const LOCATIONS = {
+var LOCATIONS = {
   night: {
     name: 'Gentle Night',
     allowedSurfaces: ['none'],
@@ -198,8 +193,8 @@ function saveSettingsToStorage() {
       isNaturalCycle: Boolean(isNaturalCycle),
       userPrefersWakeLock: Boolean(userPrefersWakeLock),
       thunderMode: currentThunderMode,
-      alarmDraftTime: alarmTimeInput ? alarmTimeInput.value : '07:00',
-      alarmDraftSound: alarmSoundSelect ? alarmSoundSelect.value : 'chimes'
+      alarmDraftTime: (typeof alarmTimeInput !== 'undefined' && alarmTimeInput) ? alarmTimeInput.value : '07:00',
+      alarmDraftSound: (typeof alarmSoundSelect !== 'undefined' && alarmSoundSelect) ? alarmSoundSelect.value : 'chimes'
     };
     localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(state));
   } catch (e) {}
@@ -231,8 +226,8 @@ function loadSettingsFromStorage() {
     if (foliageSlider && typeof state.foliage === 'number') foliageSlider.value = state.foliage;
     if (distanceSlider && typeof state.distance === 'number') distanceSlider.value = state.distance;
     if (depthSlider && typeof state.depth === 'number') depthSlider.value = state.depth;
-    if (alarmTimeInput && state.alarmDraftTime) alarmTimeInput.value = state.alarmDraftTime;
-    if (alarmSoundSelect && state.alarmDraftSound) alarmSoundSelect.value = state.alarmDraftSound;
+    if (typeof alarmTimeInput !== 'undefined' && alarmTimeInput && state.alarmDraftTime) alarmTimeInput.value = state.alarmDraftTime;
+    if (typeof alarmSoundSelect !== 'undefined' && alarmSoundSelect && state.alarmDraftSound) alarmSoundSelect.value = state.alarmDraftSound;
 
     if (state.thunderMode) {
       currentThunderMode = state.thunderMode;
@@ -417,7 +412,7 @@ function rebuildRainTrackNow(fromUserOrVisibleAction = false) {
   }
 }
 
-let sliderDebounceTimer = null;
+var sliderDebounceTimer = null;
 
 function updateParameters() {
   updateUiLabelsOnly();
@@ -429,7 +424,7 @@ function updateParameters() {
 }
 
 // --- DRAMATIC WEATHER SCENARIO MODIFIERS ---
-const WEATHER_MODIFIERS = [
+var WEATHER_MODIFIERS = [
   { name: 'Light Passing Mist',  bedScale: 0.48, toneScale: 0.78, dropScale: 0.55, distOffset: +22, depthScale: 0.65, volScale: 0.82, duration: 42000 },
   { name: 'Steady Night Shower', bedScale: 1.00, toneScale: 1.00, dropScale: 1.00, distOffset: 0,   depthScale: 1.00, volScale: 1.00, duration: 55000 },
   { name: 'Heavy Downpour',      bedScale: 1.35, toneScale: 1.25, dropScale: 1.30, distOffset: -18, depthScale: 1.40, volScale: 1.15, duration: 48000 },
@@ -487,7 +482,7 @@ if (powerBtn) {
       isPlaying = true;
       powerBtn.textContent = '⏹ Pause';
       powerBtn.classList.add('active');
-      primeAlarmPlayerForLockScreen();
+      if (typeof primeAlarmPlayerForLockScreen === 'function') primeAlarmPlayerForLockScreen();
 
       if (!currentRainBlobUrl || !rainPlayer.src) {
         rebuildRainTrackNow(true);
@@ -617,8 +612,8 @@ if ('serviceWorker' in navigator) {
   });
 }
 
-let deferredInstallPrompt = null;
-const installAppBtn = document.getElementById('installAppBtn');
+var deferredInstallPrompt = null;
+var installAppBtn = document.getElementById('installAppBtn');
 
 window.addEventListener('beforeinstallprompt', (e) => {
   e.preventDefault();
@@ -643,18 +638,20 @@ window.addEventListener('appinstalled', () => {
 
 // --- SECURE INITIALIZATION ---
 loadSettingsFromStorage();
-ensureThunderBarExists();
-renderAlarms();
-updateClockAndCheckAlarms();
+if (typeof ensureThunderBarExists === 'function') ensureThunderBarExists();
+if (typeof renderAlarms === 'function') renderAlarms();
+if (typeof updateClockAndCheckAlarms === 'function') updateClockAndCheckAlarms();
 renderLocationSurfaces();
 updateUiLabelsOnly();
 
-if (currentActiveBgUrl && /^https?:\/\/(klipy\.com|tenor\.com)/i.test(currentActiveBgUrl)) {
-  resolveSharePageToDirectGif(currentActiveBgUrl).then(res => {
-    if (res && res.url) applyWallpaperBackground(res.url, currentBgOpacity);
-  });
-} else {
-  applyWallpaperBackground(currentActiveBgUrl, currentBgOpacity);
+if (typeof applyWallpaperBackground === 'function') {
+  if (currentActiveBgUrl && /^https?:\/\/(klipy\.com|tenor\.com)/i.test(currentActiveBgUrl) && typeof resolveSharePageToDirectGif === 'function') {
+    resolveSharePageToDirectGif(currentActiveBgUrl).then(res => {
+      if (res && res.url) applyWallpaperBackground(res.url, currentBgOpacity);
+    });
+  } else {
+    applyWallpaperBackground(currentActiveBgUrl, currentBgOpacity);
+  }
 }
 
 startBackgroundWorkerClock();
