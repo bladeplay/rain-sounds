@@ -1,35 +1,71 @@
 // =========================================================================
-// 2. ALARMS.JS - MULTI-SOUND ALARM SYNTHESIS, SWELL ENGINE & CLOCK MANAGER
+// 2. ALARMS.JS - SMOOTH ACOUSTIC ALARM SYNTHESIS, SWELL ENGINE & CLOCK
 // =========================================================================
 
 var ALARM_SOUND_PROFILES = {
   bowls: {
     name: 'Tibetan Bowls',
-    lowNotes: [216.00, 256.00, 288.00, 324.00, 384.00],
-    highNotes: [432.00, 512.00, 576.00, 648.00],
-    harmRatio: 2.01,
-    decay: 4.2
+    // Warm pentatonic fifths & octaves (A3, C4, D4, E4, G4, A4)
+    lowNotes: [216.00, 256.00, 288.00, 324.00],
+    highNotes: [384.00, 432.00, 512.00, 576.00],
+    harmRatio: 2.004,     // Gently detuned octave for organic singing-bowl shimmer
+    thirdRatio: 2.996,    // Soft twelfth overtone
+    detuneHz: 0.85,       // Natural binaural beating
+    attackSec: 0.24,      // Cushioned mallet bloom
+    decay: 6.2,
+    subMix: 0.32,
+    harmMix: 0.16,
+    thirdMix: 0.05,
+    lpCutoffHz: 2100,
+    reverbMix: 0.38
   },
   chimes: {
     name: 'Golden Chimes',
-    lowNotes: [261.63, 293.66, 329.63, 392.00, 440.00],
-    highNotes: [523.25, 587.33, 659.25, 783.99, 880.00, 1046.50],
+    // Lush C Major 9th / Lydian Pentatonic
+    lowNotes: [261.63, 293.66, 329.63, 392.00],
+    highNotes: [440.00, 493.88, 523.25, 587.33, 659.25, 783.99],
     harmRatio: 2.0,
-    decay: 3.4
+    thirdRatio: 3.0,
+    detuneHz: 0.65,
+    attackSec: 0.095,     // Silk wind-chime touch (no harsh click)
+    decay: 4.8,
+    subMix: 0.22,
+    harmMix: 0.15,
+    thirdMix: 0.04,
+    lpCutoffHz: 2900,
+    reverbMix: 0.36
   },
   harp: {
     name: 'Dawn Harp',
-    lowNotes: [329.63, 392.00, 440.00, 493.88],
-    highNotes: [659.25, 783.99, 880.00, 987.77, 1174.66],
-    harmRatio: 3.0,
-    decay: 2.2
+    // Warm acoustic plucked harp voicing
+    lowNotes: [220.00, 261.63, 293.66, 329.63, 392.00],
+    highNotes: [440.00, 523.25, 587.33, 659.25, 783.99],
+    harmRatio: 2.0,
+    thirdRatio: 1.498,    // Gentle fifth resonance
+    detuneHz: 0.45,
+    attackSec: 0.065,     // Rounded finger-pluck envelope
+    decay: 3.9,
+    subMix: 0.28,
+    harmMix: 0.18,
+    thirdMix: 0.06,
+    lpCutoffHz: 2400,
+    reverbMix: 0.34
   },
   gong: {
     name: 'Zen Gong',
+    // Deep, meditative temple resonance
     lowNotes: [110.00, 130.81, 146.83, 164.81],
-    highNotes: [220.00, 261.63, 293.66, 329.63],
-    harmRatio: 1.48,
-    decay: 4.8
+    highNotes: [196.00, 220.00, 261.63, 293.66],
+    harmRatio: 1.502,     // Warm fifth overtone instead of harsh metallic clash
+    thirdRatio: 2.003,
+    detuneHz: 0.70,
+    attackSec: 0.34,      // Slow, swelling felt-mallet strike
+    decay: 7.0,
+    subMix: 0.42,
+    harmMix: 0.18,
+    thirdMix: 0.07,
+    lpCutoffHz: 1450,
+    reverbMix: 0.44
   }
 };
 
@@ -179,6 +215,8 @@ if (alarmTimeInput) {
 
 if (alarmSoundSelect) {
   alarmSoundSelect.addEventListener('change', () => {
+    // Rebuild cached alarm preview blob whenever user switches sound profile
+    currentAlarmBlobUrl = null;
     if (typeof saveSettingsToStorage === 'function') saveSettingsToStorage();
   });
 }
@@ -238,43 +276,150 @@ function updateClockAndCheckAlarms() {
   if (needsListRefresh) renderAlarms();
 }
 
-// --- HIGH-VOLUME ALARM SWELL & SAFE DUCKING ---
+// --- SMOOTH HARMONIC ALARM SYNTHESIS WITH SPATIAL REVERB & WARMTH FILTER ---
 function buildAlarmLoopWavBlob(profile) {
   const sr = SAMPLE_RATE;
-  const dur = 14.0;
+  const dur = 16.0; // Breathing room for lush, unhurried phrases
   const numSamples = Math.floor(sr * dur);
   const chL = new Float32Array(numSamples);
   const chR = new Float32Array(numSamples);
 
-  const allNotes = [...profile.lowNotes, ...profile.highNotes];
-  const strikeTimes = [0.2, 0.85, 2.4, 3.2, 4.8, 5.5, 6.2, 7.9, 8.6, 10.2, 11.0, 12.3];
+  const lowPool = profile.lowNotes || [261.63, 329.63, 392.00];
+  const highPool = profile.highNotes || [523.25, 659.25, 783.99];
 
-  strikeTimes.forEach((strikeSec, idx) => {
-    const startIdx = Math.floor(strikeSec * sr);
-    const freq = allNotes[(idx * 3 + Math.floor(Math.random() * 2)) % allNotes.length];
-    const harmFreq = freq * profile.harmRatio;
-    const noteSamples = Math.floor(sr * profile.decay);
-    const pan = ((idx % 2 === 0 ? 1 : -1) * (0.25 + (idx % 3) * 0.18));
-    const gainL = Math.cos((pan + 1) * Math.PI / 4);
-    const gainR = Math.sin((pan + 1) * Math.PI / 4);
+  // Calm, musical phrase timings with gentle rests between chords
+  const musicalEvents = [
+    { sec: 0.25, pool: lowPool,  idx: 0, vel: 0.85, pan: -0.35 },
+    { sec: 1.45, pool: highPool, idx: 0, vel: 0.72, pan:  0.35 },
+    { sec: 2.85, pool: lowPool,  idx: 2, vel: 0.80, pan: -0.20 },
+    { sec: 4.50, pool: highPool, idx: 2, vel: 0.68, pan:  0.42 },
+    { sec: 6.40, pool: lowPool,  idx: 1, vel: 0.88, pan:  0.15 },
+    { sec: 7.75, pool: highPool, idx: 1, vel: 0.74, pan: -0.40 },
+    { sec: 9.35, pool: highPool, idx: 3, vel: 0.64, pan:  0.25 },
+    { sec: 11.20, pool: lowPool, idx: 3, vel: 0.84, pan: -0.30 },
+    { sec: 12.70, pool: highPool, idx: 0, vel: 0.70, pan: 0.30 },
+    { sec: 14.20, pool: lowPool, idx: 0, vel: 0.76, pan:  0.00 }
+  ];
+
+  const attackSec = profile.attackSec || 0.12;
+  const decaySec = profile.decay || 4.5;
+  const harmRatio = profile.harmRatio || 2.0;
+  const thirdRatio = profile.thirdRatio || 3.0;
+  const detuneHz = profile.detuneHz || 0.6;
+  const subMix = profile.subMix ?? 0.28;
+  const harmMix = profile.harmMix ?? 0.16;
+  const thirdMix = profile.thirdMix ?? 0.05;
+
+  musicalEvents.forEach((ev) => {
+    const startIdx = Math.floor(ev.sec * sr);
+    const freq = ev.pool[ev.idx % ev.pool.length];
+    const subFreq = freq * 0.5;
+    const harmFreq = freq * harmRatio;
+    const thirdFreq = freq * thirdRatio;
+
+    const noteDurSec = Math.min(dur - 0.2, decaySec * 1.65);
+    const noteSamples = Math.floor(sr * noteDurSec);
+    const fadeOutSamples = Math.floor(sr * 0.35);
+
+    const gainL = Math.cos((ev.pan + 1) * Math.PI / 4) * ev.vel;
+    const gainR = Math.sin((ev.pan + 1) * Math.PI / 4) * ev.vel;
+
+    // Randomize initial phases slightly to prevent constructive phase spikes
+    const p0 = Math.random() * Math.PI * 2;
+    const p1 = Math.random() * Math.PI * 2;
 
     for (let i = 0; i < noteSamples; i++) {
       const cIdx = (startIdx + i) % numSamples;
       const t = i / sr;
-      const attack = Math.min(1.0, t / 0.05);
-      const envMain = attack * Math.exp(-t / (profile.decay * 0.35));
-      const envHarm = attack * Math.exp(-t / (profile.decay * 0.18));
-      const mainWave = Math.sin(2 * Math.PI * freq * t);
+
+      // 1. Raised-cosine S-curve attack (100% click-free onset)
+      const attack = t < attackSec
+        ? 0.5 * (1.0 - Math.cos(Math.PI * (t / attackSec)))
+        : 1.0;
+
+      // 2. Smooth cosine tail window so note endings never truncate abruptly
+      let tailWindow = 1.0;
+      if (i > noteSamples - fadeOutSamples) {
+        const rem = (noteSamples - i) / fadeOutSamples;
+        tailWindow = 0.5 * (1.0 - Math.cos(Math.PI * Math.max(0, rem)));
+      }
+
+      // 3. Natural exponential acoustic damping (higher partials decay faster)
+      const envMain = attack * Math.exp(-t / (decaySec * 0.48)) * tailWindow;
+      const envSub  = attack * Math.exp(-t / (decaySec * 0.58)) * tailWindow;
+      const envHarm = attack * Math.exp(-t / (decaySec * 0.26)) * tailWindow;
+      const envThird = attack * Math.exp(-t / (decaySec * 0.16)) * tailWindow;
+
+      // 4. Stereo-detuned fundamental pair for warm acoustic chorus shimmer
+      const fundL = Math.sin(2 * Math.PI * (freq - detuneHz * 0.5) * t + p0);
+      const fundR = Math.sin(2 * Math.PI * (freq + detuneHz * 0.5) * t + p1);
+      const subWave = Math.sin(2 * Math.PI * subFreq * t);
       const harmWave = Math.sin(2 * Math.PI * harmFreq * t);
-      const sample = (mainWave * 0.72 * envMain) + (harmWave * 0.24 * envHarm);
-      chL[cIdx] += sample * gainL;
-      chR[cIdx] += sample * gainR;
+      const thirdWave = Math.sin(2 * Math.PI * thirdFreq * t);
+
+      // Gentle slow vibrato warmth in the sustain tail
+      const shimmer = 1.0 + 0.035 * Math.sin(2 * Math.PI * 3.2 * t);
+
+      const sigL = (
+        fundL * 0.54 * envMain +
+        subWave * subMix * envSub +
+        harmWave * harmMix * envHarm +
+        thirdWave * thirdMix * envThird
+      ) * shimmer;
+
+      const sigR = (
+        fundR * 0.54 * envMain +
+        subWave * subMix * envSub +
+        harmWave * harmMix * envHarm +
+        thirdWave * thirdMix * envThird
+      ) * shimmer;
+
+      chL[cIdx] += sigL * gainL;
+      chR[cIdx] += sigR * gainR;
     }
   });
 
+  // --- CIRCULAR STEREO PING-PONG REVERB & WARM LOW-PASS FILTER ---
+  const tap1 = Math.floor(sr * 0.112);
+  const tap2 = Math.floor(sr * 0.247);
+  const tap3 = Math.floor(sr * 0.418);
+  const revMix = profile.reverbMix ?? 0.36;
+
+  const cutoffHz = profile.lpCutoffHz || 2400;
+  const lpAlpha = Math.min(0.75, (2 * Math.PI * cutoffHz) / (sr + 2 * Math.PI * cutoffHz));
+  let revLpL = 0, revLpR = 0;
+  let masterLpL = 0, masterLpR = 0;
+
+  // Two passes around the circular buffer boundary so reverb tails wrap seamlessly
+  const warmupSamples = Math.floor(sr * 1.5);
+  for (let pass = 0; pass < numSamples + warmupSamples; pass++) {
+    const i = pass % numSamples;
+    const i1 = (i - tap1 + numSamples) % numSamples;
+    const i2 = (i - tap2 + numSamples) % numSamples;
+    const i3 = (i - tap3 + numSamples) % numSamples;
+
+    const echoL = chR[i1] * 0.46 + chL[i2] * 0.32 + chR[i3] * 0.22;
+    const echoR = chL[i1] * 0.46 + chR[i2] * 0.32 + chL[i3] * 0.22;
+
+    revLpL += 0.22 * (echoL - revLpL);
+    revLpR += 0.22 * (echoR - revLpR);
+
+    if (pass >= warmupSamples) {
+      const mixedL = chL[i] + revLpL * revMix;
+      const mixedR = chR[i] + revLpR * revMix;
+
+      masterLpL += lpAlpha * (mixedL - masterLpL);
+      masterLpR += lpAlpha * (mixedR - masterLpR);
+
+      chL[i] = masterLpL;
+      chR[i] = masterLpR;
+    }
+  }
+
+  // WAV Encoding (16-bit Stereo @ 24000 Hz)
   const blockAlign = 4;
   const singleSize = numSamples * blockAlign;
-  const repeat = 10;
+  const repeat = 9;
   const totalSize = singleSize * repeat;
   const header = new ArrayBuffer(44);
   const view = new DataView(header);
@@ -302,8 +447,9 @@ function buildAlarmLoopWavBlob(profile) {
   let offset = 0;
 
   for (let i = 0; i < numSamples; i++) {
-    const sL = Math.tanh(chL[i] * 1.8) * 0.98;
-    const sR = Math.tanh(chR[i] * 1.8) * 0.98;
+    // Gentle analog-style saturation (1.15x instead of harsh 1.8x clipping)
+    const sL = Math.tanh(chL[i] * 1.15) * 0.92;
+    const sR = Math.tanh(chR[i] * 1.15) * 0.92;
     pcmView.setInt16(offset, sL < 0 ? sL * 0x8000 : sL * 0x7FFF, true);
     offset += 2;
     pcmView.setInt16(offset, sR < 0 ? sR * 0x8000 : sR * 0x7FFF, true);
@@ -320,7 +466,9 @@ function getAlarmSwellProgress() {
   if (isMaxVolPreview) return 1.0;
   if (!isAlarmRinging) return 0;
   const elapsedSec = (Date.now() - alarmStartTimeMs) / 1000;
-  return Math.min(1.0, Math.max(0.02, elapsedSec / SWELL_DURATION_SECONDS));
+  const linearProg = Math.min(1.0, Math.max(0.0, elapsedSec / SWELL_DURATION_SECONDS));
+  // Perceptual exponential curve so the first 15 seconds whisper in gently
+  return Math.min(1.0, Math.max(0.02, Math.pow(linearProg, 1.65)));
 }
 
 function primeAlarmPlayerForLockScreen() {
@@ -371,18 +519,27 @@ function startHardwareAlarmLoop(soundKey, swellSeconds) {
 
     const startMs = Date.now();
     alarmSwellTimer = setInterval(() => {
-      const prog = Math.min(1.0, (Date.now() - startMs) / (swellSeconds * 1000));
-      alarmPlayer.volume = Math.max(0.02, Math.min(1.0, prog));
+      const linearProg = Math.min(1.0, (Date.now() - startMs) / (swellSeconds * 1000));
+      const smoothVol = Math.pow(linearProg, 1.65);
+      alarmPlayer.volume = Math.max(0.02, Math.min(1.0, smoothVol));
       if (rainPlayer) {
         rainPlayer.volume = getTargetRainVolume();
         ensureRainPlaying();
       }
-      if (prog >= 1.0) clearInterval(alarmSwellTimer);
-    }, 250);
+      if (linearProg >= 1.0) clearInterval(alarmSwellTimer);
+    }, 200);
   } else {
-    alarmPlayer.volume = 1.0;
+    // Even for Max Vol preview, do a brief 350ms micro-fade to avoid speaker pop
+    alarmPlayer.volume = 0.15;
     const p = alarmPlayer.play();
     if (p !== undefined) p.catch(() => {});
+    const fadeStart = Date.now();
+    alarmSwellTimer = setInterval(() => {
+      const fProg = Math.min(1.0, (Date.now() - fadeStart) / 350);
+      alarmPlayer.volume = 0.15 + 0.85 * fProg;
+      if (fProg >= 1.0) clearInterval(alarmSwellTimer);
+    }, 40);
+
     if (rainPlayer) {
       rainPlayer.volume = getTargetRainVolume();
       ensureRainPlaying();
