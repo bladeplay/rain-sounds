@@ -78,16 +78,22 @@ var STORAGE_KEYS = {
   BG_URL: 'gnr_bg_url',
   BG_OPACITY: 'gnr_bg_opacity',
   FAV_GIFS: 'gnr_fav_gifs',
-  THUNDER: 'gnr_thunder_mode'
+  THUNDER: 'gnr_thunder_mode',
+  THUNDER_VOL: 'gnr_thunder_vol_v1'
 };
 
 var currentThunderMode = 'off'; // 'off' | 'distant' | 'rolling' | 'storm'
+var currentThunderVol = 80;     // 10% to 100% independent thunder intensity
 var thunderAutoTimer = null;
 var lightningFlashAlpha = 0;
 var selectedAudioSinkId = 'default';
 
 try {
   currentThunderMode = localStorage.getItem(STORAGE_KEYS.THUNDER) || 'off';
+  const savedTVol = Number(localStorage.getItem(STORAGE_KEYS.THUNDER_VOL));
+  if (!isNaN(savedTVol) && savedTVol >= 10 && savedTVol <= 100) {
+    currentThunderVol = savedTVol;
+  }
   selectedAudioSinkId = localStorage.getItem(STORAGE_KEYS.SINK_ID) || 'default';
 } catch (e) {}
 
@@ -130,6 +136,162 @@ function triggerHaptic(pattern = [60]) {
     try { navigator.vibrate(pattern); } catch (e) {}
   }
 }
+
+// --- INJECT MOBILE-FRIENDLY TOUCH STYLES FOR THUNDER, THEME & OUTPUT BARS ---
+function injectMobileAccessibleBarStyles() {
+  if (document.getElementById('gnrMobileAccessibleStyles')) return;
+  const style = document.createElement('style');
+  style.id = 'gnrMobileAccessibleStyles';
+  style.textContent = `
+    #thunderControlBar {
+      grid-column: 1 / -1 !important;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.035);
+      border: 1px solid var(--border);
+      margin-top: 4px;
+    }
+    .thunder-header-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      width: 100%;
+    }
+    .thunder-title-badge {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.74rem;
+      font-weight: 600;
+      color: var(--text-main);
+    }
+    .thunder-mode-sub {
+      font-size: 0.64rem;
+      color: var(--accent);
+      font-weight: 500;
+      opacity: 0.9;
+    }
+    .thunder-strike-cta {
+      min-height: 36px;
+      padding: 6px 14px !important;
+      border-radius: 8px !important;
+      font-size: 0.72rem !important;
+      font-weight: 600 !important;
+      background: var(--accent-glow) !important;
+      border: 1px solid var(--accent) !important;
+      color: var(--text-main) !important;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      cursor: pointer;
+      touch-action: manipulation;
+      transition: transform 0.12s ease, background 0.2s ease;
+    }
+    .thunder-strike-cta:active {
+      transform: scale(0.95);
+    }
+    .thunder-grid-pills {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+      width: 100%;
+    }
+    .thunder-pill-btn {
+      min-height: 42px;
+      padding: 6px 4px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--text-muted);
+      font-size: 0.70rem;
+      font-weight: 500;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      cursor: pointer;
+      touch-action: manipulation;
+      transition: all 0.18s ease;
+      user-select: none;
+    }
+    .thunder-pill-btn .t-icon {
+      font-size: 0.92rem;
+      line-height: 1;
+    }
+    .thunder-pill-btn.active {
+      border-color: var(--accent);
+      background: var(--accent-glow);
+      color: var(--text-main);
+      font-weight: 600;
+      box-shadow: 0 0 12px var(--accent-glow);
+    }
+    .thunder-vol-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      width: 100%;
+      padding-top: 4px;
+      border-top: 1px solid rgba(255, 255, 255, 0.06);
+      font-size: 0.68rem;
+      color: var(--text-muted);
+    }
+    .thunder-vol-row.hidden-row {
+      display: none;
+    }
+    .thunder-vol-row input[type="range"] {
+      flex: 1;
+      height: 24px;
+      cursor: pointer;
+    }
+    /* Mobile Responsive Enhancements for Phone Screens */
+    @media (max-width: 540px) {
+      .thunder-grid-pills {
+        grid-template-columns: repeat(2, 1fr);
+        gap: 7px;
+      }
+      .thunder-pill-btn {
+        min-height: 44px;
+        flex-direction: row;
+        gap: 6px;
+        font-size: 0.74rem;
+      }
+      #themeSelector {
+        display: grid !important;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 6px;
+        width: 100%;
+      }
+      #themeSelector .theme-pill {
+        min-height: 38px;
+        justify-content: center;
+        text-align: center;
+        font-size: 0.70rem;
+      }
+      #audioOutputBar {
+        flex-direction: column;
+        align-items: stretch !important;
+        gap: 6px;
+        padding: 8px 10px;
+      }
+      #audioOutputSelect {
+        min-height: 38px;
+        font-size: 0.72rem !important;
+      }
+      #scanAudioDevicesBtn {
+        min-height: 38px;
+        padding: 0 12px !important;
+      }
+    }
+  `;
+  document.head.appendChild(style);
+}
+
+injectMobileAccessibleBarStyles();
 
 // --- 3. LOCATION-ACCURATE, SURFACE-DOMINANT & EMBEDDED THUNDER WAV GENERATOR ---
 function generateSeamlessRainWavBlob(params) {
@@ -494,12 +656,13 @@ function generateSeamlessRainWavBlob(params) {
   // --- EMBEDDED LOCK-SCREEN THUNDER (PHYSICAL N-WAVE SYNTHESIS) ---
   if (thunderMode !== 'off' && typeof synthesizePhysicalThunderIntoBuffers === 'function') {
     const eventsToBake = thunderMode === 'storm' ? 2 : 1;
+    const thunderUserGain = (currentThunderVol / 100);
     for (let ev = 0; ev < eventsToBake; ev++) {
       const eventOffsetSec = (ev === 0 ? 3.2 : 11.8) + (Math.random() * 1.4);
       const startSampleOffset = Math.floor(eventOffsetSec * sr);
       synthesizePhysicalThunderIntoBuffers(
         chL, chR, sr, startSampleOffset,
-        thunderMode, distNorm, depthNorm * 0.75, true
+        thunderMode, distNorm, depthNorm * 0.75 * thunderUserGain, true
       );
     }
   }
@@ -633,85 +796,156 @@ rainPlayer.addEventListener('timeupdate', () => {
   if (typeof updateClockAndCheckAlarms === 'function') updateClockAndCheckAlarms();
 });
 
-// --- 6. PROCEDURAL 3D PHYSICAL N-WAVE THUNDER & LIGHTNING ENGINE ---
+// =========================================================================
+// 6. UPGRADED 4-STAGE PHYSICAL N-WAVE THUNDER & LIGHTNING ENGINE
+// =========================================================================
+
+/**
+ * 4-Stage Physical Thunder Synthesis:
+ * 1) Electrostatic stepped-leader pre-crackle (Storm/Close mode)
+ * 2) Supersonic Bipolar N-Wave shockwave crack (t * exp(-t/tau))
+ * 3) Pitch-dropping acoustic pressure boom (92 Hz -> 28 Hz) — zero artificial hum
+ * 4) Multi-segment atmospheric rolling turbulence + 4-tap canyon stereo echoes
+ */
 function synthesizePhysicalThunderIntoBuffers(chL, chR, sr, startSampleOffset, mode, distNorm, depthNorm, isCircular = false) {
   const totalLen = chL.length;
-  const proximity = 1.0 - distNorm;
-  const startPan = (Math.random() * 2 - 1) * 0.72;
-  const endPan = Math.max(-0.85, Math.min(0.85, startPan + (Math.random() * 2 - 1) * 0.6));
+  const proximity = Math.max(0.05, Math.min(1.0, 1.0 - distNorm));
+  const startPan = (Math.random() * 2 - 1) * 0.75;
+  const endPan = Math.max(-0.88, Math.min(0.88, startPan + (Math.random() * 2 - 1) * 0.65));
 
-  const numSegments = mode === 'storm' ? 18 : (mode === 'rolling' ? 15 : 11);
-  const maxDurationSec = mode === 'storm' ? 8.2 : (mode === 'rolling' ? 7.8 : 7.2);
+  const maxDurationSec = mode === 'storm' ? 9.2 : (mode === 'rolling' ? 8.6 : 7.8);
   const durSamples = Math.min(isCircular ? totalLen : totalLen - startSampleOffset, Math.floor(sr * maxDurationSec));
-
   if (durSamples <= 0) return;
 
   const tL = new Float32Array(durSamples);
   const tR = new Float32Array(durSamples);
+
+  const strikeGainL = Math.cos((startPan + 1) * Math.PI / 4);
+  const strikeGainR = Math.sin((startPan + 1) * Math.PI / 4);
+
+  // --- STAGE 1: ELECTROSTATIC STEPPED-LEADER PRE-CRACKLE & N-WAVE SNAP (STORM / ROLLING) ---
+  if (mode === 'storm' || (mode === 'rolling' && proximity > 0.45)) {
+    const leaderDur = Math.floor(sr * (mode === 'storm' ? 0.055 : 0.032));
+    const snapIntensity = mode === 'storm' ? (0.85 + 0.35 * proximity) : (0.32 * proximity);
+
+    // Micro-arcs before main trunk discharge
+    const numSparks = mode === 'storm' ? 14 : 6;
+    for (let sp = 0; sp < numSparks; sp++) {
+      const spStart = Math.floor(Math.random() * leaderDur);
+      const spLen = Math.floor(sr * (0.0012 + Math.random() * 0.0025));
+      const spFreq = 1600 + Math.random() * 2600;
+      const spAmp = (0.12 + Math.random() * 0.22) * snapIntensity;
+      for (let j = 0; j < spLen && (spStart + j) < durSamples; j++) {
+        const win = Math.exp(-j / (spLen * 0.35));
+        const crackle = (Math.random() * 2 - 1) * Math.sin((2 * Math.PI * spFreq * j) / sr) * spAmp * win;
+        tL[spStart + j] += crackle * strikeGainL;
+        tR[spStart + j] += crackle * strikeGainR;
+      }
+    }
+
+    // Supersonic N-Wave Shock Impulse (Bipolar pressure wave)
+    const nWaveOffset = leaderDur;
+    const nWaveLen = Math.floor(sr * (mode === 'storm' ? 0.042 : 0.028));
+    const tau = sr * (mode === 'storm' ? 0.0045 : 0.0075);
+    let tearLp = 0;
+
+    for (let i = 0; i < nWaveLen && (nWaveOffset + i) < durSamples; i++) {
+      const u = (i - tau * 1.35) / tau;
+      const bipolarN = -u * Math.exp(-0.5 * u * u);
+      const white = Math.random() * 2 - 1;
+      tearLp += 0.38 * (white - tearLp);
+      const env = Math.exp(-i / (nWaveLen * 0.42));
+      const impulse = (bipolarN * 0.75 + tearLp * 0.65 * env) * snapIntensity * 1.35;
+      tL[nWaveOffset + i] += impulse * strikeGainL;
+      tR[nWaveOffset + i] += impulse * strikeGainR;
+    }
+  }
+
+  // --- STAGE 2: MULTI-SEGMENT TORTUOUS BOLT CHANNEL RUMBLE ---
+  const numSegments = mode === 'storm' ? 20 : (mode === 'rolling' ? 16 : 12);
   const segments = [];
-  let cursorSec = mode === 'storm' ? 0.02 : (mode === 'rolling' ? 0.08 : 0.18);
+  let cursorSec = mode === 'storm' ? 0.05 : (mode === 'rolling' ? 0.12 : 0.28);
 
   for (let s = 0; s < numSegments; s++) {
     const normIdx = s / numSegments;
     const segStart = cursorSec;
-    const segAttack = mode === 'storm' && s < 3
-      ? 0.004 + Math.random() * 0.012
-      : (0.025 + normIdx * 0.18 + Math.random() * 0.08);
-    const segDecay = 0.18 + normIdx * 0.85 + Math.random() * 0.35;
-    let segAmp = Math.pow(1.0 - normIdx * 0.72, 1.35) * (0.55 + Math.random() * 0.65);
 
-    if (s === 0 && mode === 'storm') segAmp = 1.25;
-    if (s === 2 || s === 5) segAmp *= 1.30;
+    // Close segments arrive with fast attack; distant segments swell smoothly
+    const segAttack = (mode === 'storm' && s < 4)
+      ? 0.008 + normIdx * 0.04 + Math.random() * 0.015
+      : (0.045 + normIdx * 0.24 + Math.random() * 0.09);
 
+    const segDecay = 0.28 + normIdx * 1.05 + Math.random() * 0.42;
+
+    // Natural clumping (secondary cloud-to-cloud branches at s=3 and s=7)
+    let segAmp = Math.pow(1.0 - normIdx * 0.68, 1.30) * (0.55 + Math.random() * 0.60);
+    if (s === 0 && mode === 'storm') segAmp = 1.32;
+    if (s === 3 || s === 7) segAmp *= 1.35;
+
+    // Atmospheric high-frequency absorption over distance
     const startCutoff = mode === 'distant'
-      ? (180 - normIdx * 115)
+      ? (155 - normIdx * 95)
       : mode === 'storm'
-      ? (2400 * Math.pow(0.22, normIdx) + 65)
-      : (980 * Math.pow(0.28, normIdx) + 55);
-    const endCutoff = Math.max(38, startCutoff * 0.28);
+      ? (1950 * Math.pow(0.18, normIdx) + 58)
+      : (780 * Math.pow(0.24, normIdx) + 50);
+
+    const endCutoff = Math.max(32, startCutoff * 0.26);
+
+    // Pitch-dropping chest thump parameters per segment (no static sine hum)
+    const boomStartHz = (mode === 'storm' ? 88 : 68) * (1.0 - normIdx * 0.35);
+    const boomEndHz = 26 + Math.random() * 8;
 
     segments.push({
       startIdx: Math.floor(segStart * sr),
-      attackSamples: Math.max(4, Math.floor(segAttack * sr)),
+      attackSamples: Math.max(8, Math.floor(segAttack * sr)),
       decaySec: segDecay,
       amp: segAmp,
-      fStart: startCutoff * (0.75 + 0.35 * proximity),
+      fStart: startCutoff * (0.72 + 0.38 * proximity),
       fEnd: endCutoff,
-      pan: startPan + (endPan - startPan) * normIdx + (Math.random() * 0.24 - 0.12)
+      boomStartHz,
+      boomEndHz,
+      pan: Math.max(-0.92, Math.min(0.92, startPan + (endPan - startPan) * normIdx + (Math.random() * 0.32 - 0.16)))
     });
 
-    cursorSec += 0.06 + normIdx * 0.38 + Math.random() * 0.22;
-    if (cursorSec > maxDurationSec - 1.2) break;
+    cursorSec += 0.07 + normIdx * 0.36 + Math.random() * 0.20;
+    if (cursorSec > maxDurationSec - 1.4) break;
   }
 
   let brownL = 0, brownR = 0;
+  let pink0L = 0, pink1L = 0, pink0R = 0, pink1R = 0;
   let svfLowL = 0, svfBandL = 0, svfLowR = 0, svfBandR = 0;
-  let subPhase1 = 0, subPhase2 = 0;
 
   segments.forEach((seg, sIdx) => {
-    const segSamples = Math.floor((seg.attackSamples / sr + seg.decaySec * 2.6) * sr);
+    const segSamples = Math.floor((seg.attackSamples / sr + seg.decaySec * 2.7) * sr);
     const gainL = Math.cos((seg.pan + 1) * Math.PI / 4);
     const gainR = Math.sin((seg.pan + 1) * Math.PI / 4);
-    const decayRate = Math.exp(-1 / (sr * seg.decaySec * 0.42));
+    const decayRate = Math.exp(-1 / (sr * seg.decaySec * 0.44));
     let envDecay = 1.0;
+    let boomPhase = Math.random() * Math.PI * 2;
 
     for (let i = 0; i < segSamples; i++) {
       const idx = seg.startIdx + i;
       if (idx >= durSamples) break;
 
       const prog = i / segSamples;
-      const currCutoff = seg.fEnd + (seg.fStart - seg.fEnd) * Math.pow(1.0 - prog, 1.8);
-      const f = Math.min(0.65, 2 * Math.sin((Math.PI * currCutoff) / sr));
-      const q = 0.65;
+      const currCutoff = seg.fEnd + (seg.fStart - seg.fEnd) * Math.pow(1.0 - prog, 1.9);
+      const f = Math.min(0.62, 2 * Math.sin((Math.PI * currCutoff) / sr));
+      const q = 0.68;
 
       const wL = Math.random() * 2 - 1;
       const wR = Math.random() * 2 - 1;
 
-      const shockL = wL * Math.abs(wL) * 0.65 + brownL * 0.35;
-      const shockR = wR * Math.abs(wR) * 0.65 + brownR * 0.35;
+      // Blend non-linear shock turbulence with deep Brownian/Pink noise
+      pink0L = 0.99 * pink0L + wL * 0.14;
+      pink1L = 0.92 * pink1L + wL * 0.26;
+      brownL = (brownL + wL * 0.10) * 0.988;
 
-      brownL = (brownL + wL * 0.12) * 0.985;
-      brownR = (brownR + wR * 0.12) * 0.985;
+      pink0R = 0.99 * pink0R + wR * 0.14;
+      pink1R = 0.92 * pink1R + wR * 0.26;
+      brownR = (brownR + wR * 0.10) * 0.988;
+
+      const shockL = (wL * Math.abs(wL) * 0.48) + ((pink0L + pink1L) * 0.22) + (brownL * 0.42);
+      const shockR = (wR * Math.abs(wR) * 0.48) + ((pink0R + pink1R) * 0.22) + (brownR * 0.42);
 
       svfLowL += f * svfBandL;
       const highL = shockL - svfLowL - q * svfBandL;
@@ -721,47 +955,55 @@ function synthesizePhysicalThunderIntoBuffers(chL, chR, sr, startSampleOffset, m
       const highR = shockR - svfLowR - q * svfBandR;
       svfBandR += f * highR;
 
+      // Raised-cosine S-curve attack so rumbles never click
       let env = 1.0;
       if (i < seg.attackSamples) {
-        env = Math.pow(i / seg.attackSamples, 0.6);
+        env = 0.5 * (1.0 - Math.cos(Math.PI * (i / seg.attackSamples)));
       } else {
         env = envDecay;
         envDecay *= decayRate;
       }
 
-      const turb = 0.65 + 0.35 * Math.sin(i * 0.0085 + sIdx * 2.1) * Math.cos(i * 0.0023);
-      subPhase1 += (2 * Math.PI * 46) / sr;
-      subPhase2 += (2 * Math.PI * 68) / sr;
-      const subBoom = (Math.sin(subPhase1) * 0.65 + Math.sin(subPhase2) * 0.35) * 0.28 * env;
+      // Organic atmospheric pressure modulation
+      const turb = 0.62 + 0.38 * Math.sin(i * 0.0072 + sIdx * 1.9) * Math.cos(i * 0.0019 + sIdx);
 
-      const bodyL = (svfLowL * 1.45 + svfBandL * 0.75 + subBoom) * seg.amp * env * turb;
-      const bodyR = (svfLowR * 1.45 + svfBandR * 0.75 + subBoom) * seg.amp * env * turb;
+      // Pitch-dropping sub-bass pressure wave (glides down from 88Hz -> 28Hz)
+      const instBoomFreq = seg.boomEndHz + (seg.boomStartHz - seg.boomEndHz) * Math.exp(-prog * 4.2);
+      boomPhase += (2 * Math.PI * instBoomFreq) / sr;
+      const subBoom = Math.sin(boomPhase) * 0.34 * env * Math.exp(-prog * 2.1);
+
+      const bodyL = (svfLowL * 1.52 + svfBandL * 0.68 + subBoom) * seg.amp * env * turb;
+      const bodyR = (svfLowR * 1.52 + svfBandR * 0.68 + subBoom) * seg.amp * env * turb;
 
       tL[idx] += bodyL * gainL;
       tR[idx] += bodyR * gainR;
     }
   });
 
-  const tap1 = Math.floor(sr * 0.089);
-  const tap2 = Math.floor(sr * 0.211);
-  const tap3 = Math.floor(sr * 0.463);
+  // --- STAGE 3: 4-TAP STEREO HORIZON CANYON ECHOES & WARM SATURATION ---
+  const tap1 = Math.floor(sr * 0.095);
+  const tap2 = Math.floor(sr * 0.235);
+  const tap3 = Math.floor(sr * 0.510);
+  const tap4 = Math.floor(sr * 0.880);
   let echoLpL = 0, echoLpR = 0;
-  const echoAlpha = 0.14;
-  const masterScale = (mode === 'storm' ? 0.95 : (mode === 'rolling' ? 0.78 : 0.58)) * (0.75 + depthNorm * 0.45);
+  const echoAlpha = 0.12;
+  const masterScale = (mode === 'storm' ? 0.96 : (mode === 'rolling' ? 0.80 : 0.62)) * (0.70 + depthNorm * 0.48);
 
   for (let i = 0; i < durSamples; i++) {
-    const e1L = i >= tap1 ? tR[i - tap1] * 0.42 : 0;
-    const e1R = i >= tap1 ? tL[i - tap1] * 0.42 : 0;
-    const e2L = i >= tap2 ? tL[i - tap2] * 0.30 : 0;
-    const e2R = i >= tap2 ? tR[i - tap2] * 0.30 : 0;
-    const e3L = i >= tap3 ? tR[i - tap3] * 0.22 : 0;
-    const e3R = i >= tap3 ? tL[i - tap3] * 0.22 : 0;
+    const e1L = i >= tap1 ? tR[i - tap1] * 0.44 : 0;
+    const e1R = i >= tap1 ? tL[i - tap1] * 0.44 : 0;
+    const e2L = i >= tap2 ? tL[i - tap2] * 0.32 : 0;
+    const e2R = i >= tap2 ? tR[i - tap2] * 0.32 : 0;
+    const e3L = i >= tap3 ? tR[i - tap3] * 0.24 : 0;
+    const e3R = i >= tap3 ? tL[i - tap3] * 0.24 : 0;
+    const e4L = i >= tap4 ? tL[i - tap4] * 0.16 : 0;
+    const e4R = i >= tap4 ? tR[i - tap4] * 0.16 : 0;
 
-    echoLpL += echoAlpha * ((e1L + e2L + e3L) - echoLpL);
-    echoLpR += echoAlpha * ((e1R + e2R + e3R) - echoLpR);
+    echoLpL += echoAlpha * ((e1L + e2L + e3L + e4L) - echoLpL);
+    echoLpR += echoAlpha * ((e1R + e2R + e3R + e4R) - echoLpR);
 
-    const outL = Math.tanh((tL[i] + echoLpL) * 1.55) * masterScale;
-    const outR = Math.tanh((tR[i] + echoLpR) * 1.55) * masterScale;
+    const outL = Math.tanh((tL[i] + echoLpL) * 1.48) * masterScale;
+    const outR = Math.tanh((tR[i] + echoLpR) * 1.48) * masterScale;
 
     const targetIdx = isCircular ? (startSampleOffset + i) % totalLen : (startSampleOffset + i);
     if (targetIdx < totalLen) {
@@ -773,7 +1015,7 @@ function synthesizePhysicalThunderIntoBuffers(chL, chR, sr, startSampleOffset, m
 
 function generateThunderStrikeWavBlob(mode = 'rolling') {
   const sr = SAMPLE_RATE;
-  const dur = mode === 'storm' ? 8.5 : (mode === 'rolling' ? 8.0 : 7.5);
+  const dur = mode === 'storm' ? 9.4 : (mode === 'rolling' ? 8.8 : 8.0);
   const numSamples = Math.floor(sr * dur);
   const chL = new Float32Array(numSamples);
   const chR = new Float32Array(numSamples);
@@ -816,9 +1058,26 @@ function generateThunderStrikeWavBlob(mode = 'rolling') {
   return new Blob([buf], { type: 'audio/wav' });
 }
 
-function triggerLightningFlash(intensity = 0.22) {
+// Multi-stroke realistic sheet-lightning flicker
+function triggerLightningFlash(intensity = 0.22, mode = 'rolling') {
   if (isDimmed || document.visibilityState !== 'visible') return;
   lightningFlashAlpha = intensity;
+
+  // Secondary return-stroke flickers in cloud layer
+  if (mode === 'storm' || mode === 'rolling') {
+    setTimeout(() => {
+      if (!isDimmed && document.visibilityState === 'visible') {
+        lightningFlashAlpha = Math.max(lightningFlashAlpha, intensity * 0.68);
+      }
+    }, 95);
+    if (mode === 'storm') {
+      setTimeout(() => {
+        if (!isDimmed && document.visibilityState === 'visible') {
+          lightningFlashAlpha = Math.max(lightningFlashAlpha, intensity * 0.42);
+        }
+      }, 210);
+    }
+  }
 }
 
 async function triggerThunderRumbleNow(manualStrike = false) {
@@ -839,14 +1098,20 @@ async function triggerThunderRumbleNow(manualStrike = false) {
 
   thunderPlayer.src = currentThunderBlobUrl;
   thunderPlayer.loop = false;
+
   const baseRainVol = getTargetRainVolume();
-  thunderPlayer.volume = Math.min(1.0, Math.max(0.15, baseRainVol * (modeToUse === 'storm' ? 1.15 : 0.90)));
+  const userThunderScale = Math.max(0.1, Math.min(1.0, currentThunderVol / 100));
+  const modeMult = modeToUse === 'storm' ? 1.20 : (modeToUse === 'rolling' ? 0.95 : 0.72);
+  thunderPlayer.volume = Math.min(1.0, Math.max(0.08, baseRainVol * modeMult * userThunderScale));
 
   if (!isDimmed && document.visibilityState === 'visible') {
-    triggerLightningFlash(modeToUse === 'storm' ? 0.28 : (modeToUse === 'rolling' ? 0.15 : 0.06));
+    const flashInt = modeToUse === 'storm' ? 0.32 : (modeToUse === 'rolling' ? 0.16 : 0.07);
+    triggerLightningFlash(flashInt * userThunderScale, modeToUse);
   }
   if (modeToUse === 'storm') {
-    triggerHaptic([50, 40, 90]);
+    triggerHaptic([45, 35, 95]);
+  } else if (manualStrike) {
+    triggerHaptic([40]);
   }
 
   const p = thunderPlayer.play();
@@ -869,21 +1134,53 @@ function scheduleNextThunder() {
   }, nextDelay);
 }
 
+// --- MOBILE-ACCESSIBLE THUNDER CONTROL DOCK ---
+var thunderVolDebounce = null;
+
 function ensureThunderBarExists() {
   if (!synthPanel || document.getElementById('thunderControlBar')) return;
   const natureBarEl = synthPanel.querySelector('.nature-bar');
   const bar = document.createElement('div');
   bar.className = 'theme-bar';
   bar.id = 'thunderControlBar';
-  bar.style.gridColumn = '2';
+
+  const modeDescriptions = {
+    off: 'Silent Sky',
+    distant: 'Horizon Roll',
+    rolling: 'Cloud Rumble',
+    storm: 'Close N-Wave'
+  };
+
   bar.innerHTML = `
-    <span class="theme-label">⛈️ Thunder</span>
-    <div class="theme-pills" id="thunderPillsGroup" style="flex:1;justify-content:flex-end;">
-      <button type="button" class="theme-pill" data-thunder="off">🔇 Off</button>
-      <button type="button" class="theme-pill" data-thunder="distant">🕯️ Distant</button>
-      <button type="button" class="theme-pill" data-thunder="rolling">🌩️ Rolling</button>
-      <button type="button" class="theme-pill" data-thunder="storm">⛈️ Storm</button>
-      <button type="button" class="mini-btn" id="manualThunderStrikeBtn" title="Trigger immediate thunderclap">⚡ Strike</button>
+    <div class="thunder-header-row">
+      <div class="thunder-title-badge">
+        <span>⛈️ Lightning & Thunder</span>
+        <span class="thunder-mode-sub" id="thunderModeDesc">(${modeDescriptions[currentThunderMode] || 'Silent Sky'})</span>
+      </div>
+      <button type="button" class="thunder-strike-cta" id="manualThunderStrikeBtn" title="Trigger immediate lightning & thunderclap">
+        ⚡ Strike Now
+      </button>
+    </div>
+
+    <div class="thunder-grid-pills" id="thunderPillsGroup">
+      <button type="button" class="thunder-pill-btn" data-thunder="off">
+        <span class="t-icon">🔇</span><span>Off</span>
+      </button>
+      <button type="button" class="thunder-pill-btn" data-thunder="distant">
+        <span class="t-icon">🕯️</span><span>Distant</span>
+      </button>
+      <button type="button" class="thunder-pill-btn" data-thunder="rolling">
+        <span class="t-icon">🌩️</span><span>Rolling</span>
+      </button>
+      <button type="button" class="thunder-pill-btn" data-thunder="storm">
+        <span class="t-icon">⛈️</span><span>Storm</span>
+      </button>
+    </div>
+
+    <div class="thunder-vol-row ${currentThunderMode === 'off' ? 'hidden-row' : ''}" id="thunderVolRow">
+      <span>🌩️ Thunder Intensity</span>
+      <input type="range" id="thunderVolSlider" min="10" max="100" step="5" value="${currentThunderVol}">
+      <span id="val-thunder-vol" style="min-width:34px;text-align:right;font-weight:600;color:var(--text-main);">${currentThunderVol}%</span>
     </div>
   `;
 
@@ -893,11 +1190,22 @@ function ensureThunderBarExists() {
     synthPanel.appendChild(bar);
   }
 
+  const descEl = document.getElementById('thunderModeDesc');
+  const volRowEl = document.getElementById('thunderVolRow');
+  const tVolSlider = document.getElementById('thunderVolSlider');
+  const tVolLabel = document.getElementById('val-thunder-vol');
+
   function updateThunderUI() {
     bar.querySelectorAll('[data-thunder]').forEach(btn => {
       const isSelected = btn.getAttribute('data-thunder') === currentThunderMode;
       btn.classList.toggle('active', isSelected);
     });
+    if (descEl) {
+      descEl.textContent = `(${modeDescriptions[currentThunderMode] || 'Silent Sky'})`;
+    }
+    if (volRowEl) {
+      volRowEl.classList.toggle('hidden-row', currentThunderMode === 'off');
+    }
   }
 
   bar.addEventListener('click', (e) => {
@@ -928,6 +1236,27 @@ function ensureThunderBarExists() {
     }
   });
 
+  if (tVolSlider) {
+    tVolSlider.addEventListener('input', () => {
+      currentThunderVol = Number(tVolSlider.value);
+      if (tVolLabel) tVolLabel.textContent = `${currentThunderVol}%`;
+      try { localStorage.setItem(STORAGE_KEYS.THUNDER_VOL, String(currentThunderVol)); } catch (e) {}
+
+      // Update live thunderPlayer volume immediately if currently rumbling
+      if (thunderPlayer && !thunderPlayer.paused) {
+        const baseRainVol = getTargetRainVolume();
+        const modeToUse = currentThunderMode === 'off' ? 'rolling' : currentThunderMode;
+        const modeMult = modeToUse === 'storm' ? 1.20 : (modeToUse === 'rolling' ? 0.95 : 0.72);
+        thunderPlayer.volume = Math.min(1.0, Math.max(0.08, baseRainVol * modeMult * (currentThunderVol / 100)));
+      }
+
+      clearTimeout(thunderVolDebounce);
+      thunderVolDebounce = setTimeout(() => {
+        if (typeof rebuildRainTrackNow === 'function') rebuildRainTrackNow(true);
+      }, 250);
+    });
+  }
+
   updateThunderUI();
   if (currentThunderMode !== 'off') {
     scheduleNextThunder();
@@ -947,7 +1276,7 @@ function ensureAudioOutputBarExists() {
   outBar.style.gridColumn = '1 / -1';
   outBar.innerHTML = `
     <span class="theme-label">🔊 Output</span>
-    <div style="display:flex;gap:6px;flex:1;align-items:center;min-width:0;">
+    <div style="display:flex;gap:6px;flex:1;align-items:center;min-width:0;width:100%;">
       <select id="audioOutputSelect" style="flex:1;min-width:0;padding:4px 8px;font-size:0.66rem;">
         <option value="default">🎧 System Default Output</option>
       </select>
