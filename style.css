@@ -1,9 +1,34 @@
-  --alarm-gold: #fbbf24;
-  --alarm-glow: rgba(251, 191, 36, 0.35);
-  --alarm-soft: rgba(251, 191, 36, 0.20);
-  --panel-radius: 20px;
-  --card-radius: 14px;
-  --btn-radius: 9px;
+/* =========================================================================
+   1. THEME ENGINE VARIABLES (MINECRAFT OVERWORLD NIGHT DEFAULT)
+   ========================================================================= */
+:root,
+[data-theme="midnight"] {
+  --bg-dark: #090c12;
+  --panel-bg: rgba(32, 32, 38, 0.94);
+  --card-bg: #1c1c22;
+  --input-bg: #121216;
+
+  /* Grass Block Green & Overworld Accents */
+  --accent: #5bb338;
+  --accent-secondary: #3b8523;
+  --accent-glow: rgba(91, 179, 56, 0.38);
+  --accent-soft: rgba(91, 179, 56, 0.20);
+
+  /* Crisp Pixel Typography */
+  --text-main: #f0f0f2;
+  --text-muted: #9696a0;
+  --border: #3c3c44;
+
+  /* XP Bar Green & Redstone Lamp Gold Indicators */
+  --status-active: #55ff55;
+  --alarm-gold: #ffaa00;
+  --alarm-glow: rgba(255, 170, 0, 0.42);
+  --alarm-soft: rgba(255, 170, 0, 0.20);
+
+  /* Pure Minecraft Block Geometry (Zero Rounded Corners) */
+  --panel-radius: 0px;
+  --card-radius: 0px;
+  --btn-radius: 0px;
 }
 
 /* 👾 CAPRI (CYBERPUNK: EDGERUNNERS SEASON 2 - PROJECT CAPRICORN ENGRAM) */
@@ -45,6 +70,9 @@
   --alarm-gold: #f97316;
   --alarm-glow: rgba(249, 115, 22, 0.32);
   --alarm-soft: rgba(249, 115, 22, 0.18);
+  --panel-radius: 20px;
+  --card-radius: 14px;
+  --btn-radius: 9px;
 }
 
 /* 🌿 EMERALD CANOPY (BIOLUMINESCENT RAINFOREST) */
@@ -64,6 +92,9 @@
   --alarm-gold: #a3e635;
   --alarm-glow: rgba(163, 230, 53, 0.32);
   --alarm-soft: rgba(163, 230, 53, 0.18);
+  --panel-radius: 20px;
+  --card-radius: 14px;
+  --btn-radius: 9px;
 }
 
 /* 🏜️ WARM AMBER DUSK (COZY HEARTH & TIMBER) */
@@ -83,6 +114,112 @@
   --alarm-gold: #fb7185;
   --alarm-glow: rgba(251, 113, 133, 0.32);
   --alarm-soft: rgba(251, 113, 133, 0.18);
+  --panel-radius: 20px;
+  --card-radius: 14px;
+  --btn-radius: 9px;
+}
+
+/* =========================================================================
+   MINECRAFT THEME RETRO PIXEL OVERRIDES (DEEPSLATE & HOTBAR GUI)
+   ========================================================================= */
+:root:not([data-theme="capri"]):not([data-theme="oled"]):not([data-theme="canopy"]):not([data-theme="sand"]),
+[data-theme="midnight"] {
+  image-rendering: pixelated;
+}
+
+/* Deepslate Inventory Panel Box-Shadow & Bevel */
+:root:not([data-theme="capri"]):not([data-theme="oled"]):not([data-theme="canopy"]):not([data-theme="sand"]) .synth-panel,
+[data-theme="midnight"] .synth-panel {
+  border: 3px solid #111114;
+  box-shadow:
+    inset 2px 2px 0px #464650,
+    inset -2px -2px 0px #18181c,
+    0 22px 45px rgba(0, 0, 0, 0.92);
+  background-color: var(--panel-bg);
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.022) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.022) 1px, transparent 1px);
+  background-size: 8px 8px;
+}
+
+/* Pixelated Block Title Shadow */
+:root:not([data-theme="capri"]):not([data-theme="oled"]):not([data-theme="canopy"]):not([data-theme="sand"]) .title-group h1,
+[data-theme="midnight"] .title-group h1,
+:root:not([data-theme="capri"]):not([data-theme="oled"]):not([data-theme="canopy"]):not([data-theme="sand"]) .clock-time,
+[data-theme="midnight"] .clock-time {
+  font-family: 'Courier New', Consolas, monospace;
+  text-shadow: 2px 2px 0px #0b0b0e;
+  letter-spacing: 1px;
+}
+
+/* Hotbar / Inventory Slot Inset Style for Cards */
+:root:not([data-theme="capri"]):not([data-theme="oled"]):not([data-theme="canopy"]):not([data-theme="sand"]) .clock-card,
+[data-theme="midnight"] .clock-card,
+:root:not([data-theme="capri"]):not([data-theme="oled"]):not([data-theme="canopy"]):not([data-theme="sand"]) .alarm-card,
+[data-theme="midnight"] .alarm-card,
+:root:not([data-theme="capri"]):not([data-theme="oled"]):not([data-theme="canopy"]):not([data-theme="sand"]) .nature-bar,
+[data-theme="midnight"] .nature-bar,
+:root:not([data-theme="capri"]):not([data-theme="oled"]):not([data-theme="canopy"]):not([data-theme="sand"]) .theme-bar,
+[data-theme="midnight"] .theme-bar {
+  border: 2px solid #111114;
+  box-shadow:
+    inset 2px 2px 0px #0c0c0f,
+    inset -1px -1px 0px #383842;
+  background: var(--card-bg);
+}
+
+/* Minecraft Raised Stone Button Bevel */
+:root:not([data-theme="capri"]):not([data-theme="oled"]):not([data-theme="canopy"]):not([data-theme="sand"]) .loc-btn,
+[data-theme="midnight"] .loc-btn,
+:root:not([data-theme="capri"]):not([data-theme="oled"]):not([data-theme="canopy"]):not([data-theme="sand"]) .surface-btn,
+[data-theme="midnight"] .surface-btn,
+:root:not([data-theme="capri"]):not([data-theme="oled"]):not([data-theme="canopy"]):not([data-theme="sand"]) .theme-pill,
+[data-theme="midnight"] .theme-pill,
+:root:not([data-theme="capri"]):not([data-theme="oled"]):not([data-theme="canopy"]):not([data-theme="sand"]) .action-btn,
+[data-theme="midnight"] .action-btn,
+:root:not([data-theme="capri"]):not([data-theme="oled"]):not([data-theme="canopy"]):not([data-theme="sand"]) .mini-btn,
+[data-theme="midnight"] .mini-btn,
+:root:not([data-theme="capri"]):not([data-theme="oled"]):not([data-theme="canopy"]):not([data-theme="sand"]) .power-btn,
+[data-theme="midnight"] .power-btn,
+:root:not([data-theme="capri"]):not([data-theme="oled"]):not([data-theme="canopy"]):not([data-theme="sand"]) .add-alarm-btn,
+[data-theme="midnight"] .add-alarm-btn {
+  border: 2px solid #111114;
+  box-shadow:
+    inset 1.5px 1.5px 0px rgba(255, 255, 255, 0.28),
+    inset -1.5px -1.5px 0px rgba(0, 0, 0, 0.45);
+  border-radius: 0px;
+}
+
+/* Pressed/Selected Minecraft Slot State */
+:root:not([data-theme="capri"]):not([data-theme="oled"]):not([data-theme="canopy"]):not([data-theme="sand"]) .loc-btn.selected,
+[data-theme="midnight"] .loc-btn.selected,
+:root:not([data-theme="capri"]):not([data-theme="oled"]):not([data-theme="canopy"]):not([data-theme="sand"]) .surface-btn.selected,
+[data-theme="midnight"] .surface-btn.selected,
+:root:not([data-theme="capri"]):not([data-theme="oled"]):not([data-theme="canopy"]):not([data-theme="sand"]) .theme-pill.active,
+[data-theme="midnight"] .theme-pill.active {
+  box-shadow:
+    inset 2px 2px 0px #0d0d10,
+    inset -1px -1px 0px #5bb338;
+  border-color: #5bb338;
+}
+
+/* Minecraft Stepper Range Sliders */
+:root:not([data-theme="capri"]):not([data-theme="oled"]):not([data-theme="canopy"]):not([data-theme="sand"]) input[type="range"],
+[data-theme="midnight"] input[type="range"] {
+  height: 8px;
+  background: #111114;
+  border: 1.5px solid #3c3c44;
+  border-radius: 0px;
+}
+
+:root:not([data-theme="capri"]):not([data-theme="oled"]):not([data-theme="canopy"]):not([data-theme="sand"]) input[type="range"]::-webkit-slider-thumb,
+[data-theme="midnight"] input[type="range"]::-webkit-slider-thumb {
+  width: 12px;
+  height: 18px;
+  border-radius: 0px;
+  background: #c6c6c6;
+  border: 2px solid #111114;
+  box-shadow: inset 1px 1px 0px #ffffff, inset -1px -1px 0px #555555;
 }
 
 /* =========================================================================
@@ -659,7 +796,7 @@ select {
 
 .toggle-pill {
   padding: 3px 9px;
-  border-radius: 99px;
+  border-radius: var(--btn-radius);
   font-size: 0.62rem;
   font-weight: 700;
   border: 1px solid var(--border);
@@ -950,7 +1087,6 @@ input[type="range"]::-webkit-slider-thumb {
     align-items: start;
   }
 
-  /* Top Header & Theme Bar span across the top */
   .header {
     grid-column: 1 / -1;
     margin-bottom: 4px;
@@ -962,7 +1098,6 @@ input[type="range"]::-webkit-slider-thumb {
     margin-bottom: 6px;
   }
 
-  /* LEFT COLUMN: Acoustic Locations (2x2 large cards) & Surface Materials */
   .section-label,
   .locations-grid,
   .surface-section {
@@ -981,7 +1116,6 @@ input[type="range"]::-webkit-slider-thumb {
     border-radius: var(--card-radius);
   }
 
-  /* CENTER COLUMN: Clock, Nature Bar, Sliders, Bottom Actions */
   .clock-card,
   .nature-bar,
   .control-group,
@@ -990,7 +1124,6 @@ input[type="range"]::-webkit-slider-thumb {
     margin-bottom: 0;
   }
 
-  /* RIGHT COLUMN: Alarm Manager Card */
   .alarm-card {
     grid-column: 3;
     grid-row: 3 / span 8;
@@ -1041,7 +1174,7 @@ input[type="range"]::-webkit-slider-thumb {
   max-height: 86vh;
   background: var(--panel-bg);
   border: 1px solid var(--border);
-  border-radius: 18px 18px 0 0;
+  border-radius: var(--panel-radius) var(--panel-radius) 0 0;
   padding: 14px 14px calc(18px + env(safe-area-inset-bottom, 0px));
   display: flex;
   flex-direction: column;
@@ -1080,7 +1213,7 @@ input[type="range"]::-webkit-slider-thumb {
   background: rgba(255, 255, 255, 0.08);
   border: 1px solid var(--border);
   color: var(--text-main);
-  border-radius: 50%;
+  border-radius: var(--btn-radius);
   width: 28px;
   height: 28px;
   display: flex;
@@ -1121,7 +1254,7 @@ input[type="range"]::-webkit-slider-thumb {
   background: rgba(255, 255, 255, 0.08);
   border: none;
   color: var(--text-muted);
-  border-radius: 50%;
+  border-radius: var(--btn-radius);
   width: 20px;
   height: 20px;
   font-size: 0.68rem;
@@ -1287,7 +1420,7 @@ input[type="range"]::-webkit-slider-thumb {
   right: 4px;
   background: rgba(0, 0, 0, 0.65);
   border: 1px solid rgba(255, 255, 255, 0.22);
-  border-radius: 50%;
+  border-radius: var(--btn-radius);
   width: 24px;
   height: 24px;
   font-size: 0.66rem;
