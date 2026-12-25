@@ -2,8 +2,7 @@
 // 3. VISULISE-GIF.JS - THEME ENGINE, CANVAS VISUALIZER & GIF WALLPAPER ENGINE
 // =========================================================================
 
-// --- UNIFIED THEME ENGINE CONFIGURATIONS ---
-const THEME_CONFIGS = {
+var THEME_CONFIGS = {
   midnight: {
     metaColor: '#070a12',
     canvasBg: 'rgba(7, 10, 18, 0.32)',
@@ -96,8 +95,8 @@ const THEME_CONFIGS = {
   }
 };
 
-let currentTheme = 'midnight';
-let currentActiveBgUrl = '';
+var currentTheme = 'midnight';
+var currentActiveBgUrl = '';
 
 try {
   currentTheme = localStorage.getItem(STORAGE_KEYS.THEME) || 'midnight';
@@ -160,7 +159,9 @@ function applyTheme(themeKey) {
 }
 
 ensureThemeBarExists();
-ensureAudioOutputBarExists();
+if (typeof ensureAudioOutputBarExists === 'function') {
+  ensureAudioOutputBarExists();
+}
 
 document.addEventListener('click', (e) => {
   const pill = e.target.closest('.theme-pill[data-theme]');
@@ -175,9 +176,9 @@ document.addEventListener('click', (e) => {
 applyTheme(currentTheme);
 
 // --- SINGLE UNIFIED CANVAS RAIN + SHEET LIGHTNING VISUALIZER ---
-const canvas = document.getElementById('rainCanvas');
-const ctx = canvas ? canvas.getContext('2d') : null;
-let drops = [];
+var canvas = document.getElementById('rainCanvas');
+var ctx = canvas ? canvas.getContext('2d') : null;
+var drops = [];
 
 function resizeCanvas() {
   if (!canvas) return;
@@ -223,8 +224,9 @@ if (canvas && ctx) {
 
       const bedVal = bedSlider ? Number(bedSlider.value) : 70;
       const baseIntensity = isPlaying ? (bedVal / 100) : 0.2;
+      const swellVal = typeof getAlarmSwellProgress === 'function' ? getAlarmSwellProgress() : 0;
       const duckFactor = (isAlarmRinging || isMaxVolPreview)
-        ? Math.max(0.22, 1.0 - (getAlarmSwellProgress() * 0.78))
+        ? Math.max(0.22, 1.0 - (swellVal * 0.78))
         : 1.0;
       const intensity = baseIntensity * duckFactor;
       const activeCount = Math.floor(drops.length * intensity);
@@ -258,7 +260,7 @@ if (canvas && ctx) {
 }
 
 // --- DISCORD-STYLE AMBIENT GIF WALLPAPER, KLIPY LINK RESOLVER & GIPHY SEARCH ENGINE ---
-const PRESET_GIFS = {
+var PRESET_GIFS = {
   rain: [
     {
       id: 'rain_anime_window',
@@ -365,35 +367,35 @@ const PRESET_GIFS = {
   ]
 };
 
-const bgGifLayer = document.getElementById('bgGifLayer');
-const gifModal = document.getElementById('gifModal');
-const openWallpaperBtn = document.getElementById('openWallpaperBtn');
-const closeGifModalBtn = document.getElementById('closeGifModalBtn');
-const gifModalBackdrop = document.getElementById('gifModalBackdrop');
-const customGifInput = document.getElementById('customGifInput');
-const applyCustomGifBtn = document.getElementById('applyCustomGifBtn');
-const favCustomGifBtn = document.getElementById('favCustomGifBtn');
-const localGifFileInput = document.getElementById('localGifFileInput');
-const bgOpacitySlider = document.getElementById('bgOpacitySlider');
-const valBgOpacity = document.getElementById('val-bg-opacity');
-const clearBgBtn = document.getElementById('clearBgBtn');
-const gifCategoryTabs = document.getElementById('gifCategoryTabs');
-const gifGrid = document.getElementById('gifGrid');
-const gifSearchInput = document.getElementById('gifSearchInput');
-const clearGifSearchBtn = document.getElementById('clearGifSearchBtn');
-const tabSearch = document.getElementById('tabSearch');
+var bgGifLayer = document.getElementById('bgGifLayer');
+var gifModal = document.getElementById('gifModal');
+var openWallpaperBtn = document.getElementById('openWallpaperBtn');
+var closeGifModalBtn = document.getElementById('closeGifModalBtn');
+var gifModalBackdrop = document.getElementById('gifModalBackdrop');
+var customGifInput = document.getElementById('customGifInput');
+var applyCustomGifBtn = document.getElementById('applyCustomGifBtn');
+var favCustomGifBtn = document.getElementById('favCustomGifBtn');
+var localGifFileInput = document.getElementById('localGifFileInput');
+var bgOpacitySlider = document.getElementById('bgOpacitySlider');
+var valBgOpacity = document.getElementById('val-bg-opacity');
+var clearBgBtn = document.getElementById('clearBgBtn');
+var gifCategoryTabs = document.getElementById('gifCategoryTabs');
+var gifGrid = document.getElementById('gifGrid');
+var gifSearchInput = document.getElementById('gifSearchInput');
+var clearGifSearchBtn = document.getElementById('clearGifSearchBtn');
+var tabSearch = document.getElementById('tabSearch');
 
-let currentBgOpacity = 45;
-let favoriteGifs = [];
-let currentGifCategory = 'favs';
-let searchResultsGifs = [];
-let trendingRainGifs = [];
-let isSearchingGifs = false;
-let searchDebounceTimer = null;
-let activeSearchQuery = '';
+var currentBgOpacity = 45;
+var favoriteGifs = [];
+var currentGifCategory = 'favs';
+var searchResultsGifs = [];
+var trendingRainGifs = [];
+var isSearchingGifs = false;
+var searchDebounceTimer = null;
+var activeSearchQuery = '';
 
-const GIPHY_PUBLIC_KEY = 'dc6zaTOxFJmzC';
-const resolvedUrlCache = new Map();
+var GIPHY_PUBLIC_KEY = 'dc6zaTOxFJmzC';
+var resolvedUrlCache = new Map();
 
 try {
   currentActiveBgUrl = localStorage.getItem(STORAGE_KEYS.BG_URL) || '';
