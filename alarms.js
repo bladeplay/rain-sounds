@@ -2,8 +2,7 @@
 // 2. ALARMS.JS - MULTI-SOUND ALARM SYNTHESIS, SWELL ENGINE & CLOCK MANAGER
 // =========================================================================
 
-// --- MULTI-SOUND ALARM DEFINITIONS ---
-const ALARM_SOUND_PROFILES = {
+var ALARM_SOUND_PROFILES = {
   bowls: {
     name: 'Tibetan Bowls',
     lowNotes: [216.00, 256.00, 288.00, 324.00, 384.00],
@@ -34,35 +33,32 @@ const ALARM_SOUND_PROFILES = {
   }
 };
 
-// --- MULTI-ALARM MANAGER & CLOCK DOM ELEMENTS ---
-const clockTimeEl = document.getElementById('clockTime');
-const clockSecondsEl = document.getElementById('clockSeconds');
-const clockDateEl = document.getElementById('clockDate');
-const clockZoneEl = document.getElementById('clockZone');
-const fullscreenOverlay = document.getElementById('fullscreenAlarmOverlay');
-const overlayClockTime = document.getElementById('overlayClockTime');
-const overlaySwellText = document.getElementById('overlaySwellText');
-const overlaySwellFill = document.getElementById('overlaySwellFill');
-const giantSnoozeBtn = document.getElementById('giantSnoozeBtn');
-const giantStopBtn = document.getElementById('giantStopBtn');
-const alarmTimeInput = document.getElementById('alarmTimeInput');
-const alarmSoundSelect = document.getElementById('alarmSoundSelect');
-const addAlarmBtn = document.getElementById('addAlarmBtn');
-const testAlarmBtn = document.getElementById('testAlarmBtn');
-const testMaxVolBtn = document.getElementById('testMaxVolBtn');
-const alarmsListEl = document.getElementById('alarmsList');
+var clockTimeEl = document.getElementById('clockTime');
+var clockSecondsEl = document.getElementById('clockSeconds');
+var clockDateEl = document.getElementById('clockDate');
+var clockZoneEl = document.getElementById('clockZone');
+var fullscreenOverlay = document.getElementById('fullscreenAlarmOverlay');
+var overlayClockTime = document.getElementById('overlayClockTime');
+var overlaySwellText = document.getElementById('overlaySwellText');
+var overlaySwellFill = document.getElementById('overlaySwellFill');
+var giantSnoozeBtn = document.getElementById('giantSnoozeBtn');
+var giantStopBtn = document.getElementById('giantStopBtn');
+var alarmTimeInput = document.getElementById('alarmTimeInput');
+var alarmSoundSelect = document.getElementById('alarmSoundSelect');
+var addAlarmBtn = document.getElementById('addAlarmBtn');
+var testAlarmBtn = document.getElementById('testAlarmBtn');
+var testMaxVolBtn = document.getElementById('testMaxVolBtn');
+var alarmsListEl = document.getElementById('alarmsList');
 
-const SWELL_DURATION_SECONDS = 60;
-let isAlarmRinging = false;
-let isMaxVolPreview = false;
-let maxVolTimeout = null;
-let activeRingingAlarmId = null;
-let activeRingingSound = 'chimes';
-let swellUiInterval = null;
-let alarmSwellTimer = null;
-let alarmStartTimeMs = 0;
+var SWELL_DURATION_SECONDS = 60;
+var maxVolTimeout = null;
+var activeRingingAlarmId = null;
+var activeRingingSound = 'chimes';
+var swellUiInterval = null;
+var alarmSwellTimer = null;
+var alarmStartTimeMs = 0;
 
-let alarms = [
+var alarms = [
   { id: 1, time: '07:00', sound: 'chimes', enabled: true, snoozeUntil: null, lastTriggeredKey: null }
 ];
 
