@@ -1,7 +1,8 @@
 // =========================================================================
-// 3. VISUALS-GIF.JS - THEMES, CANVAS, AUDIO ROUTER & GIF WALLPAPERS
+// 3. VISULISE-GIF.JS - THEME ENGINE, CANVAS VISUALIZER & GIF WALLPAPER ENGINE
 // =========================================================================
 
+// --- UNIFIED THEME ENGINE CONFIGURATIONS ---
 const THEME_CONFIGS = {
   midnight: {
     metaColor: '#070a12',
@@ -97,18 +98,14 @@ const THEME_CONFIGS = {
 
 let currentTheme = 'midnight';
 let currentActiveBgUrl = '';
-let selectedAudioSinkId = 'default';
-let lightningFlashAlpha = 0;
 
 try {
   currentTheme = localStorage.getItem(STORAGE_KEYS.THEME) || 'midnight';
-  selectedAudioSinkId = localStorage.getItem(STORAGE_KEYS.SINK_ID) || 'default';
 } catch (e) {}
 
 function ensureThemeBarExists() {
-  const panel = document.getElementById('synthPanel');
-  if (!document.getElementById('themeSelector') && panel) {
-    const headerEl = panel.querySelector('.header');
+  if (!document.getElementById('themeSelector') && synthPanel) {
+    const headerEl = synthPanel.querySelector('.header');
     const bar = document.createElement('div');
     bar.className = 'theme-bar';
     bar.innerHTML = `
@@ -121,8 +118,11 @@ function ensureThemeBarExists() {
         <button type="button" class="theme-pill" data-theme="sand">🏜️ Amber</button>
       </div>
     `;
-    if (headerEl && headerEl.nextSibling) panel.insertBefore(bar, headerEl.nextSibling);
-    else panel.prepend(bar);
+    if (headerEl && headerEl.nextSibling) {
+      synthPanel.insertBefore(bar, headerEl.nextSibling);
+    } else {
+      synthPanel.prepend(bar);
+    }
   }
 }
 
@@ -141,10 +141,14 @@ function applyTheme(themeKey) {
     document.documentElement.style.setProperty(prop, val);
   });
 
-  try { localStorage.setItem(STORAGE_KEYS.THEME, themeKey); } catch (e) {}
+  try {
+    localStorage.setItem(STORAGE_KEYS.THEME, themeKey);
+  } catch (e) {}
 
   const metaEl = document.getElementById('metaThemeColor') || document.querySelector('meta[name="theme-color"]');
-  if (metaEl) metaEl.setAttribute('content', cfg.metaColor);
+  if (metaEl) {
+    metaEl.setAttribute('content', cfg.metaColor);
+  }
 
   document.querySelectorAll('.theme-pill[data-theme]').forEach(btn => {
     const isSelected = btn.getAttribute('data-theme') === themeKey;
@@ -155,123 +159,22 @@ function applyTheme(themeKey) {
   });
 }
 
-function ensureAudioOutputBarExists() {
-  const panel = document.getElementById('synthPanel');
-  if (!panel || document.getElementById('audioOutputBar')) return;
+ensureThemeBarExists();
+ensureAudioOutputBarExists();
 
-  const themeBar = panel.querySelector('.theme-bar');
-  const headerEl = panel.querySelector('.header');
-  const anchorEl = themeBar || headerEl;
-
-  const outBar = document.createElement('div');
-  outBar.className = 'theme-bar';
-  outBar.id = 'audioOutputBar';
-  outBar.style.gridColumn = '1 / -1';
-  outBar.innerHTML = `
-    <span class="theme-label">🔊 Output</span>
-    <div style="display:flex;gap:6px;flex:1;align-items:center;min-width:0;">
-      <select id="audioOutputSelect" style="flex:1;min-width:0;padding:4px 8px;font-size:0.66rem;">
-        <option value="default">🎧 System Default Output</option>
-      </select>
-      <button type="button" id="scanAudioDevicesBtn" class="mini-btn" title="Scan speakers, headphones & Bluetooth devices">
-        🔄 Scan
-      </button>
-    </div>
-  `;
-
-  if (anchorEl && anchorEl.nextSibling) panel.insertBefore(outBar, anchorEl.nextSibling);
-  else panel.prepend(outBar);
-
-  const selectEl = document.getElementById('audioOutputSelect');
-  const scanBtn = document.getElementById('scanAudioDevicesBtn');
-
-  async function applyAudioSink(sinkId) {
-    selectedAudioSinkId = sinkId || 'default';
-    try { localStorage.setItem(STORAGE_KEYS.SINK_ID, selectedAudioSinkId); } catch (e) {}
-
-    const targetId = selectedAudioSinkId === 'default' ? '' : selectedAudioSinkId;
-    if (typeof rainPlayer !== 'undefined' && rainPlayer && typeof rainPlayer.setSinkId === 'function') {
-      try { await rainPlayer.setSinkId(targetId); } catch (e) {}
-    }
-    if (typeof alarmPlayer !== 'undefined' && alarmPlayer && typeof alarmPlayer.setSinkId === 'function') {
-      try { await alarmPlayer.setSinkId(targetId); } catch (e) {}
-    }
-    if (typeof thunderPlayer !== 'undefined' && thunderPlayer && typeof thunderPlayer.setSinkId === 'function') {
-      try { await thunderPlayer.setSinkId(targetId); } catch (e) {}
-    }
+document.addEventListener('click', (e) => {
+  const pill = e.target.closest('.theme-pill[data-theme]');
+  if (!pill) return;
+  const selected = pill.getAttribute('data-theme');
+  if (selected) {
+    triggerHaptic([35]);
+    applyTheme(selected);
   }
+});
 
-  async function refreshAudioOutputs(requestPermission = false) {
-    if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) {
-      if (selectEl) selectEl.innerHTML = `<option value="default">🎧 System Default Output</option>`;
-      return;
-    }
+applyTheme(currentTheme);
 
-    try {
-      if (requestPermission) {
-        if (typeof navigator.mediaDevices.selectAudioOutput === 'function') {
-          try {
-            const picked = await navigator.mediaDevices.selectAudioOutput();
-            if (picked && picked.deviceId) selectedAudioSinkId = picked.deviceId;
-          } catch (e) {}
-        } else if (navigator.mediaDevices.getUserMedia) {
-          try {
-            const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-            stream.getTracks().forEach(t => t.stop());
-          } catch (e) {}
-        }
-      }
-
-      const devices = await navigator.mediaDevices.enumerateDevices();
-      const outputs = devices.filter(d => d.kind === 'audiooutput');
-
-      if (!selectEl) return;
-      selectEl.innerHTML = '';
-
-      if (outputs.length === 0 || typeof rainPlayer === 'undefined' || !rainPlayer || typeof rainPlayer.setSinkId !== 'function') {
-        const opt = document.createElement('option');
-        opt.value = 'default';
-        opt.textContent = '🎧 System Default Output';
-        selectEl.appendChild(opt);
-        return;
-      }
-
-      outputs.forEach((dev, idx) => {
-        const opt = document.createElement('option');
-        opt.value = dev.deviceId || 'default';
-        const cleanLabel = dev.label || `Audio Output #${idx + 1} (Tap 🔄 Scan for Name)`;
-        opt.textContent = dev.deviceId === 'default' ? `🎧 ${cleanLabel}` : `🔊 ${cleanLabel}`;
-        selectEl.appendChild(opt);
-      });
-
-      const hasSaved = outputs.some(d => d.deviceId === selectedAudioSinkId);
-      selectEl.value = hasSaved ? selectedAudioSinkId : (outputs[0]?.deviceId || 'default');
-      await applyAudioSink(selectEl.value);
-    } catch (e) {}
-  }
-
-  if (selectEl) {
-    selectEl.addEventListener('change', () => {
-      triggerHaptic([30]);
-      applyAudioSink(selectEl.value);
-    });
-  }
-
-  if (scanBtn) {
-    scanBtn.addEventListener('click', () => {
-      triggerHaptic([40]);
-      refreshAudioOutputs(true);
-    });
-  }
-
-  if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
-    navigator.mediaDevices.addEventListener('devicechange', () => refreshAudioOutputs(false));
-  }
-
-  refreshAudioOutputs(false);
-}
-
-// Single Unified Canvas Rain Visualizer
+// --- SINGLE UNIFIED CANVAS RAIN + SHEET LIGHTNING VISUALIZER ---
 const canvas = document.getElementById('rainCanvas');
 const ctx = canvas ? canvas.getContext('2d') : null;
 let drops = [];
@@ -309,7 +212,7 @@ if (canvas && ctx) {
         ctx.fillRect(0, 0, canvas.width, canvas.height);
       }
 
-      if (lightningFlashAlpha > 0.005 && (typeof isDimmed === 'undefined' || !isDimmed)) {
+      if (lightningFlashAlpha > 0.005 && !isDimmed) {
         const flashRgb = currentTheme === 'capri' ? '0, 229, 255' : (currentTheme === 'oled' ? '239, 68, 68' : '215, 232, 255');
         ctx.fillStyle = `rgba(${flashRgb}, ${lightningFlashAlpha.toFixed(3)})`;
         ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -318,10 +221,9 @@ if (canvas && ctx) {
         lightningFlashAlpha = 0;
       }
 
-      const bedSlider = document.getElementById('bedVol');
       const bedVal = bedSlider ? Number(bedSlider.value) : 70;
-      const baseIntensity = typeof isPlaying !== 'undefined' && isPlaying ? (bedVal / 100) : 0.2;
-      const duckFactor = (typeof isAlarmRinging !== 'undefined' && isAlarmRinging) || (typeof isMaxVolPreview !== 'undefined' && isMaxVolPreview)
+      const baseIntensity = isPlaying ? (bedVal / 100) : 0.2;
+      const duckFactor = (isAlarmRinging || isMaxVolPreview)
         ? Math.max(0.22, 1.0 - (getAlarmSwellProgress() * 0.78))
         : 1.0;
       const intensity = baseIntensity * duckFactor;
@@ -329,16 +231,15 @@ if (canvas && ctx) {
 
       for (let i = 0; i < activeCount; i++) {
         const d = drops[i];
-        const rgb = ((typeof isAlarmRinging !== 'undefined' && isAlarmRinging) || (typeof isMaxVolPreview !== 'undefined' && isMaxVolPreview))
+        const rgb = (isAlarmRinging || isMaxVolPreview)
           ? themeCfg.alarmColor
           : themeCfg.dropColors[d.colorIdx % themeCfg.dropColors.length];
-
-        const alphaVal = ((typeof isAlarmRinging !== 'undefined' && isAlarmRinging) || (typeof isMaxVolPreview !== 'undefined' && isMaxVolPreview))
+        const alphaVal = (isAlarmRinging || isMaxVolPreview)
           ? d.alpha * 0.9
           : d.alpha * (0.55 + intensity * 0.75);
 
         ctx.strokeStyle = `rgba(${rgb}, ${alphaVal})`;
-        ctx.lineWidth = (typeof currentLocation !== 'undefined' && currentLocation === 'window' || currentTheme === 'capri') ? 1.35 : 1;
+        ctx.lineWidth = (currentLocation === 'window' || currentTheme === 'capri') ? 1.35 : 1;
         ctx.beginPath();
         ctx.moveTo(d.x, d.y);
         ctx.lineTo(d.x, d.y + d.length * (0.7 + intensity * 0.5));
@@ -356,12 +257,7 @@ if (canvas && ctx) {
   animateNightRain();
 }
 
-function triggerLightningFlash(intensity = 0.22) {
-  if ((typeof isDimmed !== 'undefined' && isDimmed) || document.visibilityState !== 'visible') return;
-  lightningFlashAlpha = intensity;
-}
-
-// --- GIF WALLPAPERS & RESOLVER ---
+// --- DISCORD-STYLE AMBIENT GIF WALLPAPER, KLIPY LINK RESOLVER & GIPHY SEARCH ENGINE ---
 const PRESET_GIFS = {
   rain: [
     {
@@ -375,6 +271,18 @@ const PRESET_GIFS = {
       title: 'Night Puddle Ripples (GIF)',
       url: 'https://media.giphy.com/media/l0HlPtBCscbEbJb6U/giphy.gif',
       thumb: 'https://media.giphy.com/media/l0HlPtBCscbEbJb6U/giphy.gif'
+    },
+    {
+      id: 'rain_forest_canopy',
+      title: 'Emerald Canopy Drizzle (GIF)',
+      url: 'https://media.giphy.com/media/llm4ShI11BShLpI2I3/giphy.gif',
+      thumb: 'https://media.giphy.com/media/llm4ShI11BShLpI2I3/giphy.gif'
+    },
+    {
+      id: 'rain_glass_streaks',
+      title: 'Bokeh Glass Droplets',
+      url: 'https://images.unsplash.com/photo-1519692933481-e162a57d6721?auto=format&fit=crop&w=900&q=80',
+      thumb: 'https://images.unsplash.com/photo-1519692933481-e162a57d6721?auto=format&fit=crop&w=400&q=60'
     }
   ],
   cyber: [
@@ -383,6 +291,24 @@ const PRESET_GIFS = {
       title: 'Cyberpunk Neon Street (GIF)',
       url: 'https://media.giphy.com/media/fVUnbN4x2X9Y4/giphy.gif',
       thumb: 'https://media.giphy.com/media/fVUnbN4x2X9Y4/giphy.gif'
+    },
+    {
+      id: 'cyber_blade_skyline',
+      title: 'Blade Runner Rain (GIF)',
+      url: 'https://media.giphy.com/media/26BRzozg4TCBXv6QU/giphy.gif',
+      thumb: 'https://media.giphy.com/media/26BRzozg4TCBXv6QU/giphy.gif'
+    },
+    {
+      id: 'cyber_alley_steam',
+      title: 'Night City Neon Alley (GIF)',
+      url: 'https://media.giphy.com/media/dI3D3BWfDub0Q/giphy.gif',
+      thumb: 'https://media.giphy.com/media/dI3D3BWfDub0Q/giphy.gif'
+    },
+    {
+      id: 'cyber_edgerunners',
+      title: 'Capricorn Neon Grid',
+      url: 'https://images.unsplash.com/photo-1509198397868-475647b2a1e5?auto=format&fit=crop&w=900&q=80',
+      thumb: 'https://images.unsplash.com/photo-1509198397868-475647b2a1e5?auto=format&fit=crop&w=400&q=60'
     }
   ],
   pixel: [
@@ -391,6 +317,24 @@ const PRESET_GIFS = {
       title: 'Minecraft Rainy Night (GIF)',
       url: 'https://media.giphy.com/media/3o7TKMt1VVNkHV2PaE/giphy.gif',
       thumb: 'https://media.giphy.com/media/3o7TKMt1VVNkHV2PaE/giphy.gif'
+    },
+    {
+      id: 'pixel_balcony_night',
+      title: 'Pixel Balcony Slumber (GIF)',
+      url: 'https://media.giphy.com/media/iIqcyjsrIWi2eCTVkL/giphy.gif',
+      thumb: 'https://media.giphy.com/media/iIqcyjsrIWi2eCTVkL/giphy.gif'
+    },
+    {
+      id: 'pixel_bodega_rain',
+      title: 'Midnight Pixel Bodega (GIF)',
+      url: 'https://media.giphy.com/media/3o7TKSjRrfIPjeiVyM/giphy.gif',
+      thumb: 'https://media.giphy.com/media/3o7TKSjRrfIPjeiVyM/giphy.gif'
+    },
+    {
+      id: 'pixel_arcade',
+      title: 'Retro CRT Glow',
+      url: 'https://images.unsplash.com/photo-1550745165-9bc0b252726f?auto=format&fit=crop&w=900&q=80',
+      thumb: 'https://images.unsplash.com/photo-1550745165-9bc0b252726f?auto=format&fit=crop&w=400&q=60'
     }
   ],
   lofi: [
@@ -399,6 +343,24 @@ const PRESET_GIFS = {
       title: 'Lo-Fi Study Bedroom (GIF)',
       url: 'https://media.giphy.com/media/W0c3xcZ3F1d0EYYb0f/giphy.gif',
       thumb: 'https://media.giphy.com/media/W0c3xcZ3F1d0EYYb0f/giphy.gif'
+    },
+    {
+      id: 'lofi_desk_lamp',
+      title: '3 AM Study Desk (GIF)',
+      url: 'https://media.giphy.com/media/fngl1I2InL1GQ/giphy.gif',
+      thumb: 'https://media.giphy.com/media/fngl1I2InL1GQ/giphy.gif'
+    },
+    {
+      id: 'lofi_steamy_coffee',
+      title: 'Steamy Coffee & Rain (GIF)',
+      url: 'https://media.giphy.com/media/13HgwGsXF0aiGY/giphy.gif',
+      thumb: 'https://media.giphy.com/media/13HgwGsXF0aiGY/giphy.gif'
+    },
+    {
+      id: 'lofi_coffee_shop',
+      title: 'Warm Midnight Cafe',
+      url: 'https://images.unsplash.com/photo-1501339847302-ac426a4a7cbb?auto=format&fit=crop&w=900&q=80',
+      thumb: 'https://images.unsplash.com/photo-1501339847302-ac426a4a7cbb?auto=format&fit=crop&w=400&q=60'
     }
   ]
 };
@@ -417,7 +379,6 @@ const valBgOpacity = document.getElementById('val-bg-opacity');
 const clearBgBtn = document.getElementById('clearBgBtn');
 const gifCategoryTabs = document.getElementById('gifCategoryTabs');
 const gifGrid = document.getElementById('gifGrid');
-
 const gifSearchInput = document.getElementById('gifSearchInput');
 const clearGifSearchBtn = document.getElementById('clearGifSearchBtn');
 const tabSearch = document.getElementById('tabSearch');
@@ -438,7 +399,12 @@ try {
   currentActiveBgUrl = localStorage.getItem(STORAGE_KEYS.BG_URL) || '';
   currentBgOpacity = Number(localStorage.getItem(STORAGE_KEYS.BG_OPACITY)) || 45;
   const savedFavs = localStorage.getItem(STORAGE_KEYS.FAV_GIFS);
-  favoriteGifs = savedFavs ? JSON.parse(savedFavs) : [PRESET_GIFS.rain[0], PRESET_GIFS.cyber[0], PRESET_GIFS.pixel[0]];
+  favoriteGifs = savedFavs ? JSON.parse(savedFavs) : [
+    PRESET_GIFS.rain[0],
+    PRESET_GIFS.cyber[0],
+    PRESET_GIFS.pixel[0],
+    PRESET_GIFS.lofi[0]
+  ];
 } catch (e) {
   favoriteGifs = [PRESET_GIFS.rain[0]];
 }
@@ -446,12 +412,17 @@ try {
 function normalizeDirectGifUrl(rawUrl) {
   const trimmed = (rawUrl || '').trim();
   if (!trimmed) return '';
-  if (resolvedUrlCache.has(trimmed)) return resolvedUrlCache.get(trimmed).url;
+  if (resolvedUrlCache.has(trimmed)) {
+    return resolvedUrlCache.get(trimmed).url;
+  }
 
   const giphyMatch = trimmed.match(/giphy\.com\/gifs\/(?:.*-)?([a-zA-Z0-9]+)$/i);
-  if (giphyMatch && giphyMatch[1]) return `https://media.giphy.com/media/${giphyMatch[1]}/giphy.gif`;
-  if (/(imgur\.com\/[a-zA-Z0-9]+\.gifv)$/i.test(trimmed)) return trimmed.replace(/\.gifv$/i, '.gif');
-
+  if (giphyMatch && giphyMatch[1]) {
+    return `https://media.giphy.com/media/${giphyMatch[1]}/giphy.gif`;
+  }
+  if (/imgur\.com\/[a-zA-Z0-9]+\.gifv$/i.test(trimmed)) {
+    return trimmed.replace(/\.gifv$/i, '.gif');
+  }
   return trimmed;
 }
 
@@ -460,8 +431,13 @@ function extractTitleFromGifUrl(rawUrl) {
     const u = new URL(rawUrl);
     const parts = u.pathname.split('/').filter(Boolean);
     const rawSlug = parts[parts.length - 1] || 'Custom GIF';
-    const cleaned = rawSlug.replace(/-[a-zA-Z0-9]{2,5}$/, '').replace(/-\d{5,}$/, '').replace(/[-_]+/g, ' ').trim();
-    return cleaned ? cleaned.replace(/\b\w/g, c => c.toUpperCase()) : 'Custom Link GIF';
+    const cleaned = rawSlug
+      .replace(/-[a-zA-Z0-9]{2,5}$/, '')
+      .replace(/-\d{5,}$/, '')
+      .replace(/[-_]+/g, ' ')
+      .trim();
+    if (!cleaned) return 'Custom Link GIF';
+    return cleaned.replace(/\b\w/g, c => c.toUpperCase());
   } catch (e) {
     return 'Custom Link GIF';
   }
@@ -470,7 +446,9 @@ function extractTitleFromGifUrl(rawUrl) {
 async function resolveSharePageToDirectGif(rawUrl) {
   const trimmed = (rawUrl || '').trim();
   if (!trimmed) return { url: '', title: '' };
-  if (resolvedUrlCache.has(trimmed)) return resolvedUrlCache.get(trimmed);
+  if (resolvedUrlCache.has(trimmed)) {
+    return resolvedUrlCache.get(trimmed);
+  }
 
   const fallbackTitle = extractTitleFromGifUrl(trimmed);
 
@@ -521,7 +499,19 @@ async function resolveSharePageToDirectGif(rawUrl) {
     }
   } catch (e) {}
 
-  const guaranteedFallback = { url: PRESET_GIFS.pixel[0].url, title: `${fallbackTitle} (GIF)` };
+  if (fallbackTitle && fallbackTitle !== 'Custom Link GIF') {
+    const searchHits = await fetchOnlineGifs(fallbackTitle, 1);
+    if (searchHits.length > 0) {
+      const resolved = { url: searchHits[0].url, title: `${fallbackTitle} (GIF)` };
+      resolvedUrlCache.set(trimmed, resolved);
+      return resolved;
+    }
+  }
+
+  const guaranteedFallback = {
+    url: PRESET_GIFS.pixel[0].url,
+    title: `${fallbackTitle} (GIF)`
+  };
   resolvedUrlCache.set(trimmed, guaranteedFallback);
   return guaranteedFallback;
 }
@@ -533,7 +523,12 @@ async function fetchOnlineGifs(query, limit = 24) {
   if (/^https?:\/\//i.test(trimmed)) {
     const resolved = await resolveSharePageToDirectGif(trimmed);
     if (resolved && resolved.url) {
-      return [{ id: `link_${Date.now()}`, title: resolved.title || 'Imported Link GIF', url: resolved.url, thumb: resolved.url }];
+      return [{
+        id: `link_${Date.now()}`,
+        title: resolved.title || 'Imported Link GIF',
+        url: resolved.url,
+        thumb: resolved.url
+      }];
     }
   }
 
@@ -545,24 +540,29 @@ async function fetchOnlineGifs(query, limit = 24) {
     if (!res.ok) throw new Error(`Status ${res.status}`);
     const json = await res.json();
     if (json.data && Array.isArray(json.data) && json.data.length > 0) {
-      return json.data.map((item, idx) => ({
-        id: `giphy_${item.id || idx}`,
-        title: item.title || trimmed,
-        url: item.images?.original?.url || `https://media.giphy.com/media/${item.id}/giphy.gif`,
-        thumb: item.images?.fixed_height_downsampled?.url || item.images?.downsized?.url
-      }));
+      return json.data.map((item, idx) => {
+        const fullGif = item.images?.original?.url || `https://media.giphy.com/media/${item.id}/giphy.gif`;
+        const thumbGif = item.images?.fixed_height_downsampled?.url || item.images?.downsized?.url || fullGif;
+        return {
+          id: `giphy_${item.id || idx}`,
+          title: item.title || trimmed,
+          url: fullGif,
+          thumb: thumbGif
+        };
+      });
     }
   } catch (err) {}
 
   const lower = trimmed.toLowerCase();
   const allPresets = Object.values(PRESET_GIFS).flat();
-  const matched = allPresets.filter(item => item.title.toLowerCase().includes(lower) || item.id.toLowerCase().includes(lower));
+  const matched = allPresets.filter(item =>
+    item.title.toLowerCase().includes(lower) || item.id.toLowerCase().includes(lower)
+  );
   return matched.length > 0 ? matched : allPresets;
 }
 
 function applyWallpaperBackground(url, opacityVal = currentBgOpacity) {
   if (!bgGifLayer) return;
-
   currentActiveBgUrl = normalizeDirectGifUrl(url);
   currentBgOpacity = opacityVal;
 
@@ -575,7 +575,9 @@ function applyWallpaperBackground(url, opacityVal = currentBgOpacity) {
 
   if (bgOpacitySlider) bgOpacitySlider.value = currentBgOpacity;
   if (valBgOpacity) valBgOpacity.textContent = `${currentBgOpacity}%`;
-  if (openWallpaperBtn) openWallpaperBtn.classList.toggle('active-dark', Boolean(currentActiveBgUrl));
+  if (openWallpaperBtn) {
+    openWallpaperBtn.classList.toggle('active-dark', Boolean(currentActiveBgUrl));
+  }
 
   try {
     localStorage.setItem(STORAGE_KEYS.BG_URL, currentActiveBgUrl);
@@ -614,20 +616,28 @@ function renderCurrentGifGrid() {
       <div class="gif-searching-notice">
         <div class="gif-spinner"></div>
         <span>Searching GIFs${activeSearchQuery ? ` for "${activeSearchQuery}"` : ''}...</span>
-      </div>`;
+      </div>
+    `;
     return;
   }
 
-  let listToRender = currentGifCategory === 'favs'
-    ? favoriteGifs
-    : currentGifCategory === 'search'
-    ? searchResultsGifs
-    : currentGifCategory === 'trending'
-    ? trendingRainGifs
-    : PRESET_GIFS[currentGifCategory] || [];
+  let listToRender = [];
+  if (currentGifCategory === 'favs') {
+    listToRender = favoriteGifs;
+  } else if (currentGifCategory === 'search') {
+    listToRender = searchResultsGifs;
+  } else if (currentGifCategory === 'trending') {
+    listToRender = trendingRainGifs;
+  } else {
+    listToRender = PRESET_GIFS[currentGifCategory] || [];
+  }
 
   if (listToRender.length === 0) {
-    gifGrid.innerHTML = `<div class="gif-empty-notice">No GIFs found. Tap 🤍 on any GIF or paste a link to bookmark wallpapers.</div>`;
+    if (currentGifCategory === 'search') {
+      gifGrid.innerHTML = `<div class="gif-empty-notice">No GIFs found for "${activeSearchQuery}". Try keywords like <em>anime rain, lofi bedroom, cyberpunk, pixel</em> or paste a Klipy/Giphy link.</div>`;
+    } else {
+      gifGrid.innerHTML = `<div class="gif-empty-notice">No favorites yet! Tap 🤍 on any GIF or paste a Klipy link above to bookmark wallpapers.</div>`;
+    }
     return;
   }
 
@@ -635,11 +645,14 @@ function renderCurrentGifGrid() {
     const card = document.createElement('div');
     const isCurrent = currentActiveBgUrl === item.url;
     const isFav = isGifFavorited(item.url);
+
     card.className = `gif-card ${isCurrent ? 'active-bg' : ''}`;
     card.innerHTML = `
       <img src="${item.thumb || item.url}" alt="${item.title}" loading="lazy">
       <div class="gif-card-label">${item.title}</div>
-      <button type="button" class="gif-fav-btn" title="${isFav ? 'Unfavorite' : 'Favorite'}">${isFav ? '❤️' : '🤍'}</button>
+      <button type="button" class="gif-fav-btn" title="${isFav ? 'Unfavorite' : 'Favorite'}">
+        ${isFav ? '❤️' : '🤍'}
+      </button>
     `;
 
     card.addEventListener('click', (e) => {
@@ -665,7 +678,9 @@ function handleGifSearchInput() {
   const query = gifSearchInput.value.trim();
   activeSearchQuery = query;
 
-  if (clearGifSearchBtn) clearGifSearchBtn.style.display = query.length > 0 ? 'flex' : 'none';
+  if (clearGifSearchBtn) {
+    clearGifSearchBtn.style.display = query.length > 0 ? 'flex' : 'none';
+  }
 
   if (!query) {
     clearTimeout(searchDebounceTimer);
@@ -673,7 +688,9 @@ function handleGifSearchInput() {
     currentGifCategory = 'favs';
     if (tabSearch) tabSearch.style.display = 'none';
     if (gifCategoryTabs) {
-      gifCategoryTabs.querySelectorAll('.cat-tab').forEach(t => t.classList.toggle('active', t.dataset.cat === 'favs'));
+      gifCategoryTabs.querySelectorAll('.cat-tab').forEach(t => {
+        t.classList.toggle('active', t.dataset.cat === 'favs');
+      });
     }
     renderCurrentGifGrid();
     return;
@@ -684,8 +701,11 @@ function handleGifSearchInput() {
     tabSearch.style.display = 'inline-block';
     tabSearch.textContent = `🔍 "${query.slice(0, 12)}${query.length > 12 ? '…' : ''}"`;
   }
+
   if (gifCategoryTabs) {
-    gifCategoryTabs.querySelectorAll('.cat-tab').forEach(t => t.classList.toggle('active', t.dataset.cat === 'search'));
+    gifCategoryTabs.querySelectorAll('.cat-tab').forEach(t => {
+      t.classList.toggle('active', t.dataset.cat === 'search');
+    });
   }
 
   isSearchingGifs = true;
@@ -697,6 +717,27 @@ function handleGifSearchInput() {
     isSearchingGifs = false;
     renderCurrentGifGrid();
   }, 300);
+}
+
+if (gifSearchInput) {
+  gifSearchInput.addEventListener('input', handleGifSearchInput);
+  gifSearchInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      gifSearchInput.value = '';
+      handleGifSearchInput();
+    }
+  });
+}
+
+if (clearGifSearchBtn) {
+  clearGifSearchBtn.addEventListener('click', () => {
+    triggerHaptic([20]);
+    if (gifSearchInput) {
+      gifSearchInput.value = '';
+      handleGifSearchInput();
+      gifSearchInput.focus();
+    }
+  });
 }
 
 function openGifModal() {
@@ -712,4 +753,126 @@ function closeGifModal() {
   triggerHaptic([20]);
   gifModal.classList.remove('active');
   gifModal.setAttribute('aria-hidden', 'true');
+}
+
+if (openWallpaperBtn) openWallpaperBtn.addEventListener('click', openGifModal);
+if (closeGifModalBtn) closeGifModalBtn.addEventListener('click', closeGifModal);
+if (gifModalBackdrop) gifModalBackdrop.addEventListener('click', closeGifModal);
+
+if (gifCategoryTabs) {
+  gifCategoryTabs.addEventListener('click', async (e) => {
+    const tab = e.target.closest('.cat-tab');
+    if (!tab) return;
+    triggerHaptic([25]);
+    gifCategoryTabs.querySelectorAll('.cat-tab').forEach(t => t.classList.remove('active'));
+    tab.classList.add('active');
+    currentGifCategory = tab.dataset.cat;
+
+    if (currentGifCategory === 'trending' && trendingRainGifs.length === 0) {
+      isSearchingGifs = true;
+      renderCurrentGifGrid();
+      trendingRainGifs = await fetchOnlineGifs('aesthetic anime rain night', 24);
+      isSearchingGifs = false;
+    }
+    renderCurrentGifGrid();
+  });
+}
+
+if (customGifInput && applyCustomGifBtn) {
+  customGifInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      applyCustomGifBtn.click();
+    }
+  });
+}
+
+if (applyCustomGifBtn && customGifInput) {
+  applyCustomGifBtn.addEventListener('click', async () => {
+    const rawVal = customGifInput.value.trim();
+    if (!rawVal) return;
+    triggerHaptic([40]);
+    const origText = applyCustomGifBtn.textContent;
+    applyCustomGifBtn.textContent = '⏳...';
+    applyCustomGifBtn.disabled = true;
+
+    try {
+      const resolved = await resolveSharePageToDirectGif(rawVal);
+      if (resolved && resolved.url) {
+        applyWallpaperBackground(resolved.url, currentBgOpacity);
+        customGifInput.value = '';
+        renderCurrentGifGrid();
+      }
+    } finally {
+      applyCustomGifBtn.textContent = origText;
+      applyCustomGifBtn.disabled = false;
+    }
+  });
+}
+
+if (favCustomGifBtn && customGifInput) {
+  favCustomGifBtn.addEventListener('click', async () => {
+    const rawVal = customGifInput.value.trim();
+    if (!rawVal) return;
+    triggerHaptic([50]);
+    const origText = favCustomGifBtn.textContent;
+    favCustomGifBtn.textContent = '⏳';
+    favCustomGifBtn.disabled = true;
+
+    try {
+      const resolved = await resolveSharePageToDirectGif(rawVal);
+      if (resolved && resolved.url) {
+        if (!isGifFavorited(resolved.url)) {
+          toggleFavorite({
+            title: resolved.title || 'Custom Link GIF',
+            url: resolved.url,
+            thumb: resolved.url
+          });
+        }
+        applyWallpaperBackground(resolved.url, currentBgOpacity);
+        customGifInput.value = '';
+      }
+    } finally {
+      favCustomGifBtn.textContent = origText;
+      favCustomGifBtn.disabled = false;
+    }
+  });
+}
+
+if (localGifFileInput) {
+  localGifFileInput.addEventListener('change', (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    triggerHaptic([40]);
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const dataUrl = ev.target?.result;
+      if (typeof dataUrl === 'string') {
+        applyWallpaperBackground(dataUrl, currentBgOpacity);
+        toggleFavorite({
+          id: `local_${Date.now()}`,
+          title: file.name.replace(/\.[^/.]+$/, '') || 'Local GIF',
+          url: dataUrl,
+          thumb: dataUrl
+        });
+      }
+    };
+    reader.readAsDataURL(file);
+    localGifFileInput.value = '';
+  });
+}
+
+if (bgOpacitySlider) {
+  bgOpacitySlider.addEventListener('input', () => {
+    const val = Number(bgOpacitySlider.value);
+    applyWallpaperBackground(currentActiveBgUrl, val);
+  });
+}
+
+if (clearBgBtn) {
+  clearBgBtn.addEventListener('click', () => {
+    triggerHaptic([45]);
+    applyWallpaperBackground('', currentBgOpacity);
+    renderCurrentGifGrid();
+  });
 }
