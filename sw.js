@@ -1,13 +1,13 @@
-const CACHE_NAME = 'night-rain-v5-modular';
+const CACHE_NAME = 'night-rain-v6-fixed';
 
 const ASSETS = [
   './',
   './index.html',
   './style.css',
-  './audio-dps.js?v=5mod',
-  './alarms.js?v=5mod',
-  './visulise-gif.js?v=5mod',
-  './app.js?v=5mod',
+  './audio-dps.js?v=6fix',
+  './alarms.js?v=6fix',
+  './visulise-gif.js?v=6fix',
+  './app.js?v=6fix',
   './manifest.json'
 ];
 
@@ -27,11 +27,11 @@ self.addEventListener('activate', (event) => {
   self.clients.claim();
 });
 
-// Network-First strategy so code updates take effect immediately, falling back to cache
+// Network-First strategy so code updates always take effect immediately
 self.addEventListener('fetch', (event) => {
   const req = event.request;
 
-  // Ignore non-HTTP/HTTPS requests (e.g. blob:, data:, chrome-extension:)
+  // Ignore non-HTTP/HTTPS requests (e.g., procedural WAV blob: or data: URLs)
   if (req.method !== 'GET' || !req.url.startsWith('http')) {
     return;
   }
@@ -39,7 +39,6 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(
     fetch(req)
       .then((response) => {
-        // Cache valid first-party responses dynamically
         if (response && response.status === 200 && response.type === 'basic') {
           const clone = response.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put(req, clone));
