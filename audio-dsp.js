@@ -1,9 +1,14 @@
 // =========================================================================
-// 1. AUDIO-DPS.JS - HARDWARE AUDIO PLAYERS, RAIN WAV DSP & N-WAVE THUNDER
+// 1. AUDIO-DPS.JS - SHARED STATE, HARDWARE AUDIO, RAIN WAV & THUNDER DSP
 // =========================================================================
 
-// --- NATIVE HARDWARE AUDIO PLAYERS (MOBILE LOCK-SCREEN CERTIFIED) ---
-let rainPlayer = document.getElementById('rainPlayer')
+// Clear any stale Service Worker caches so updates apply immediately
+if ('caches' in window) {
+  caches.keys().then(keys => keys.forEach(k => caches.delete(k))).catch(() => {});
+}
+
+// --- 1. NATIVE HARDWARE AUDIO PLAYERS (MOBILE LOCK-SCREEN CERTIFIED) ---
+var rainPlayer = document.getElementById('rainPlayer')
   || document.getElementById('rainPlayerA')
   || document.getElementById('silentAudioAnchor');
 
@@ -21,7 +26,7 @@ rainPlayer.setAttribute('x-webkit-airplay', 'allow');
 rainPlayer.preload = 'auto';
 rainPlayer.style.display = 'none';
 
-let alarmPlayer = document.getElementById('alarmPlayer');
+var alarmPlayer = document.getElementById('alarmPlayer');
 if (!alarmPlayer) {
   alarmPlayer = document.createElement('audio');
   alarmPlayer.id = 'alarmPlayer';
@@ -36,7 +41,7 @@ alarmPlayer.setAttribute('x-webkit-airplay', 'allow');
 alarmPlayer.preload = 'auto';
 alarmPlayer.style.display = 'none';
 
-let thunderPlayer = document.getElementById('thunderPlayer');
+var thunderPlayer = document.getElementById('thunderPlayer');
 if (!thunderPlayer) {
   thunderPlayer = document.createElement('audio');
   thunderPlayer.id = 'thunderPlayer';
@@ -51,22 +56,21 @@ thunderPlayer.setAttribute('x-webkit-airplay', 'allow');
 thunderPlayer.preload = 'auto';
 thunderPlayer.style.display = 'none';
 
-// --- PERSISTENT AUDIO & STORAGE REFERENCES ---
-let currentRainBlob = null;
-let currentRainBlobUrl = null;
-let previousRainBlobUrl = null;
-let currentAlarmBlob = null;
-let currentAlarmBlobUrl = null;
-let currentThunderBlobUrl = null;
-let isAudioUnlocked = false;
-let pendingHiddenRebuild = false;
+// --- 2. GLOBAL SHARED STATE & CONSTANTS (DECLARED ONCE) ---
+var currentRainBlob = null;
+var currentRainBlobUrl = null;
+var previousRainBlobUrl = null;
+var currentAlarmBlob = null;
+var currentAlarmBlobUrl = null;
+var currentThunderBlobUrl = null;
+var isAudioUnlocked = false;
+var pendingHiddenRebuild = false;
 
-// 24kHz with 20s block duration chained across 18 blocks (6 minutes continuous loop)
-const SAMPLE_RATE = 24000;
-const BLOCK_SECONDS = 20.0;
-const CHAIN_BLOCKS = 18;
+var SAMPLE_RATE = 24000;
+var BLOCK_SECONDS = 20.0;
+var CHAIN_BLOCKS = 18;
 
-const STORAGE_KEYS = {
+var STORAGE_KEYS = {
   ALARMS: 'gnr_alarms_v1',
   SETTINGS: 'gnr_settings_v1',
   SINK_ID: 'gnr_audio_sink_v1',
@@ -77,45 +81,49 @@ const STORAGE_KEYS = {
   THUNDER: 'gnr_thunder_mode'
 };
 
-let currentThunderMode = 'off'; // 'off' | 'distant' | 'rolling' | 'storm'
-let thunderAutoTimer = null;
-let lightningFlashAlpha = 0;
-let selectedAudioSinkId = 'default';
+var currentThunderMode = 'off'; // 'off' | 'distant' | 'rolling' | 'storm'
+var thunderAutoTimer = null;
+var lightningFlashAlpha = 0;
+var selectedAudioSinkId = 'default';
 
 try {
   currentThunderMode = localStorage.getItem(STORAGE_KEYS.THUNDER) || 'off';
   selectedAudioSinkId = localStorage.getItem(STORAGE_KEYS.SINK_ID) || 'default';
 } catch (e) {}
 
-// --- SHARED DOM SLIDER & PANEL REFERENCES ---
-const powerBtn = document.getElementById('powerBtn');
-const synthPanel = document.getElementById('synthPanel');
-const natureToggleBtn = document.getElementById('natureToggleBtn');
-const statusDot = document.getElementById('statusDot');
-const phaseLabel = document.getElementById('phaseLabel');
-const dimModeBtn = document.getElementById('dimModeBtn');
-const surfacesGridEl = document.getElementById('surfacesGrid');
-const surfaceContextHintEl = document.getElementById('surfaceContextHint');
-const dropletControlGroupEl = document.getElementById('dropletControlGroup');
+// Shared Playback & UI State
+var isPlaying = false;
+var isDimmed = false;
+var currentLocation = 'night';
+var activeSurfaces = new Set(['none']);
+var isNaturalCycle = false;
+var weatherCycleTimer = null;
+var currentPhaseIndex = 1;
+var weatherEnvelopeScale = 1.0;
+var isSwappingRainSource = false;
+var isTransitioningWakeLock = false;
 
-const masterSlider = document.getElementById('masterVol');
-const bedSlider = document.getElementById('bedVol');
-const toneSlider = document.getElementById('rainTone');
-const foliageSlider = document.getElementById('foliageVol');
-const distanceSlider = document.getElementById('distanceSlider');
-const depthSlider = document.getElementById('depthVol');
+// Shared Alarm State
+var isAlarmRinging = false;
+var isMaxVolPreview = false;
 
-// Shared playback state flags
-let isPlaying = false;
-let isDimmed = false;
-let currentLocation = 'night';
-let activeSurfaces = new Set(['none']);
-let isNaturalCycle = false;
-let weatherCycleTimer = null;
-let currentPhaseIndex = 1;
-let weatherEnvelopeScale = 1.0;
-let isSwappingRainSource = false;
-let isTransitioningWakeLock = false;
+// Shared Primary DOM References
+var powerBtn = document.getElementById('powerBtn');
+var synthPanel = document.getElementById('synthPanel');
+var natureToggleBtn = document.getElementById('natureToggleBtn');
+var statusDot = document.getElementById('statusDot');
+var phaseLabel = document.getElementById('phaseLabel');
+var dimModeBtn = document.getElementById('dimModeBtn');
+var surfacesGridEl = document.getElementById('surfacesGrid');
+var surfaceContextHintEl = document.getElementById('surfaceContextHint');
+var dropletControlGroupEl = document.getElementById('dropletControlGroup');
+
+var masterSlider = document.getElementById('masterVol');
+var bedSlider = document.getElementById('bedVol');
+var toneSlider = document.getElementById('rainTone');
+var foliageSlider = document.getElementById('foliageVol');
+var distanceSlider = document.getElementById('distanceSlider');
+var depthSlider = document.getElementById('depthVol');
 
 function triggerHaptic(pattern = [60]) {
   if ('vibrate' in navigator) {
@@ -123,7 +131,7 @@ function triggerHaptic(pattern = [60]) {
   }
 }
 
-// --- LOCATION-ACCURATE, SURFACE-DOMINANT & EMBEDDED THUNDER WAV GENERATOR ---
+// --- 3. LOCATION-ACCURATE, SURFACE-DOMINANT & EMBEDDED THUNDER WAV GENERATOR ---
 function generateSeamlessRainWavBlob(params) {
   const sr = SAMPLE_RATE;
   const numSamples = Math.floor(sr * BLOCK_SECONDS);
@@ -546,7 +554,7 @@ function generateSeamlessRainWavBlob(params) {
   return new Blob(parts, { type: 'audio/wav' });
 }
 
-// --- NATURAL, PLEASANT VOLUME CURVE (DUCKING FLOOR >= 0.22) ---
+// --- 4. NATURAL, PLEASANT VOLUME CURVE (DUCKING FLOOR >= 0.22) ---
 function getTargetRainVolume() {
   const masterVal = masterSlider ? Number(masterSlider.value) : 75;
   if (masterVal <= 0) return 0.0;
@@ -554,10 +562,10 @@ function getTargetRainVolume() {
   const norm = Math.max(0.03, Math.min(1.0, masterVal / 100));
   const pleasantVol = Math.min(1.0, Math.pow(norm, 0.68) * weatherEnvelopeScale);
 
-  if (typeof isMaxVolPreview !== 'undefined' && isMaxVolPreview) {
+  if (isMaxVolPreview) {
     return Math.max(0.22, pleasantVol * 0.22);
   }
-  if (typeof isAlarmRinging !== 'undefined' && isAlarmRinging) {
+  if (isAlarmRinging) {
     const swellProgress = typeof getAlarmSwellProgress === 'function' ? getAlarmSwellProgress() : 0;
     const duck = Math.max(0.22, 1.0 - swellProgress * 0.78);
     return Math.max(0.22, pleasantVol * duck);
@@ -565,7 +573,7 @@ function getTargetRainVolume() {
   return Math.max(0.03, pleasantVol);
 }
 
-// --- HARDENED AUDIO WATCHDOGS (DESKTOP + MOBILE LOCK SCREEN) ---
+// --- 5. HARDENED AUDIO WATCHDOGS (DESKTOP + MOBILE LOCK SCREEN) ---
 function ensureRainPlaying() {
   if (!isPlaying || isSwappingRainSource || isTransitioningWakeLock) return;
   if (!rainPlayer.src && currentRainBlobUrl) {
@@ -625,7 +633,7 @@ rainPlayer.addEventListener('timeupdate', () => {
   if (typeof updateClockAndCheckAlarms === 'function') updateClockAndCheckAlarms();
 });
 
-// --- PROCEDURAL 3D PHYSICAL N-WAVE THUNDER & LIGHTNING ENGINE ---
+// --- 6. PROCEDURAL 3D PHYSICAL N-WAVE THUNDER & LIGHTNING ENGINE ---
 function synthesizePhysicalThunderIntoBuffers(chL, chR, sr, startSampleOffset, mode, distNorm, depthNorm, isCircular = false) {
   const totalLen = chL.length;
   const proximity = 1.0 - distNorm;
@@ -815,7 +823,7 @@ function triggerLightningFlash(intensity = 0.22) {
 
 async function triggerThunderRumbleNow(manualStrike = false) {
   const modeToUse = currentThunderMode === 'off' ? 'rolling' : currentThunderMode;
-  if (!manualStrike && (!isPlaying || currentThunderMode === 'off' || (typeof isAlarmRinging !== 'undefined' && isAlarmRinging))) return;
+  if (!manualStrike && (!isPlaying || currentThunderMode === 'off' || isAlarmRinging)) return;
 
   const wavBlob = generateThunderStrikeWavBlob(modeToUse);
   const oldUrl = currentThunderBlobUrl;
@@ -854,7 +862,7 @@ function scheduleNextThunder() {
   const nextDelay = minMs + Math.random() * spanMs;
 
   thunderAutoTimer = setTimeout(() => {
-    if (isPlaying && currentThunderMode !== 'off' && !(typeof isAlarmRinging !== 'undefined' && isAlarmRinging) && document.visibilityState === 'visible') {
+    if (isPlaying && currentThunderMode !== 'off' && !isAlarmRinging && document.visibilityState === 'visible') {
       triggerThunderRumbleNow(false);
     }
     scheduleNextThunder();
@@ -926,7 +934,7 @@ function ensureThunderBarExists() {
   }
 }
 
-// --- AUDIO OUTPUT SELECTOR (SINK ROUTING) ---
+// --- 7. AUDIO OUTPUT SELECTOR (SINK ROUTING) ---
 function ensureAudioOutputBarExists() {
   if (!synthPanel || document.getElementById('audioOutputBar')) return;
   const themeBar = synthPanel.querySelector('.theme-bar');
