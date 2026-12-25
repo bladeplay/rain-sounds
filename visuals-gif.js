@@ -4,21 +4,30 @@
 
 var THEME_CONFIGS = {
   midnight: {
-    metaColor: '#070a12',
-    canvasBg: 'rgba(7, 10, 18, 0.32)',
-    dropColors: ['148, 180, 230', '186, 210, 248'],
-    alarmColor: '251, 191, 36',
+    metaColor: '#090c12',
+    canvasBg: 'rgba(9, 12, 18, 0.40)',
+    // Classic Minecraft Overworld blocky blue-gray rain streaks
+    dropColors: ['110, 145, 205', '88, 125, 190', '150, 180, 230'],
+    alarmColor: '255, 170, 0', // Redstone Lamp / Torch Gold
     cssVars: {
-      '--bg-dark': '#070a12',
-      '--panel-bg': 'rgba(14, 20, 34, 0.90)',
-      '--accent': '#60a5fa',
-      '--accent-glow': 'rgba(96, 165, 250, 0.28)',
-      '--text-main': '#f8fafc',
-      '--text-muted': '#94a3b8',
-      '--border': 'rgba(148, 163, 184, 0.16)',
-      '--status-active': '#34d399',
-      '--alarm-gold': '#fbbf24',
-      '--alarm-glow': 'rgba(251, 191, 36, 0.35)'
+      '--bg-dark': '#090c12',
+      '--panel-bg': 'rgba(32, 32, 38, 0.94)',
+      '--card-bg': '#1c1c22',
+      '--input-bg': '#121216',
+      '--accent': '#5bb338',
+      '--accent-secondary': '#3b8523',
+      '--accent-glow': 'rgba(91, 179, 56, 0.38)',
+      '--accent-soft': 'rgba(91, 179, 56, 0.20)',
+      '--text-main': '#f0f0f2',
+      '--text-muted': '#9696a0',
+      '--border': '#3c3c44',
+      '--status-active': '#55ff55',
+      '--alarm-gold': '#ffaa00',
+      '--alarm-glow': 'rgba(255, 170, 0, 0.42)',
+      '--alarm-soft': 'rgba(255, 170, 0, 0.20)',
+      '--panel-radius': '0px',
+      '--card-radius': '0px',
+      '--btn-radius': '0px'
     }
   },
   capri: {
@@ -29,14 +38,22 @@ var THEME_CONFIGS = {
     cssVars: {
       '--bg-dark': '#050308',
       '--panel-bg': 'rgba(10, 6, 16, 0.92)',
+      '--card-bg': 'rgba(255, 30, 138, 0.045)',
+      '--input-bg': 'rgba(8, 5, 14, 0.95)',
       '--accent': '#ff1e8a',
+      '--accent-secondary': '#00e5ff',
       '--accent-glow': 'rgba(255, 30, 138, 0.42)',
+      '--accent-soft': 'rgba(255, 30, 138, 0.22)',
       '--text-main': '#ffffff',
       '--text-muted': '#b39ddb',
       '--border': 'rgba(255, 30, 138, 0.35)',
       '--status-active': '#00ff66',
       '--alarm-gold': '#00ff66',
-      '--alarm-glow': 'rgba(0, 255, 102, 0.40)'
+      '--alarm-glow': 'rgba(0, 255, 102, 0.40)',
+      '--alarm-soft': 'rgba(0, 255, 102, 0.18)',
+      '--panel-radius': '14px',
+      '--card-radius': '10px',
+      '--btn-radius': '7px'
     }
   },
   oled: {
@@ -47,14 +64,22 @@ var THEME_CONFIGS = {
     cssVars: {
       '--bg-dark': '#000000',
       '--panel-bg': 'rgba(6, 2, 2, 0.95)',
+      '--card-bg': 'rgba(239, 68, 68, 0.04)',
+      '--input-bg': 'rgba(12, 3, 3, 0.95)',
       '--accent': '#ef4444',
+      '--accent-secondary': '#991b1b',
       '--accent-glow': 'rgba(239, 68, 68, 0.28)',
+      '--accent-soft': 'rgba(239, 68, 68, 0.18)',
       '--text-main': '#fca5a5',
       '--text-muted': '#7f1d1d',
       '--border': 'rgba(239, 68, 68, 0.22)',
       '--status-active': '#f97316',
       '--alarm-gold': '#f97316',
-      '--alarm-glow': 'rgba(249, 115, 22, 0.32)'
+      '--alarm-glow': 'rgba(249, 115, 22, 0.32)',
+      '--alarm-soft': 'rgba(249, 115, 22, 0.18)',
+      '--panel-radius': '20px',
+      '--card-radius': '14px',
+      '--btn-radius': '9px'
     }
   },
   canopy: {
@@ -65,14 +90,22 @@ var THEME_CONFIGS = {
     cssVars: {
       '--bg-dark': '#040d0a',
       '--panel-bg': 'rgba(8, 22, 17, 0.90)',
+      '--card-bg': 'rgba(16, 185, 129, 0.04)',
+      '--input-bg': 'rgba(6, 18, 14, 0.90)',
       '--accent': '#10b981',
+      '--accent-secondary': '#059669',
       '--accent-glow': 'rgba(16, 185, 129, 0.28)',
+      '--accent-soft': 'rgba(16, 185, 129, 0.18)',
       '--text-main': '#ecfdf5',
       '--text-muted': '#6ee7b7',
       '--border': 'rgba(16, 185, 129, 0.20)',
       '--status-active': '#a3e635',
       '--alarm-gold': '#a3e635',
-      '--alarm-glow': 'rgba(163, 230, 53, 0.32)'
+      '--alarm-glow': 'rgba(163, 230, 53, 0.32)',
+      '--alarm-soft': 'rgba(163, 230, 53, 0.18)',
+      '--panel-radius': '20px',
+      '--card-radius': '14px',
+      '--btn-radius': '9px'
     }
   },
   sand: {
@@ -83,14 +116,22 @@ var THEME_CONFIGS = {
     cssVars: {
       '--bg-dark': '#0e0906',
       '--panel-bg': 'rgba(24, 16, 11, 0.90)',
+      '--card-bg': 'rgba(245, 158, 11, 0.04)',
+      '--input-bg': 'rgba(18, 12, 8, 0.90)',
       '--accent': '#f59e0b',
+      '--accent-secondary': '#d97706',
       '--accent-glow': 'rgba(245, 158, 11, 0.28)',
+      '--accent-soft': 'rgba(245, 158, 11, 0.18)',
       '--text-main': '#fef3c7',
       '--text-muted': '#d97706',
       '--border': 'rgba(245, 158, 11, 0.20)',
       '--status-active': '#fb7185',
       '--alarm-gold': '#fb7185',
-      '--alarm-glow': 'rgba(251, 113, 133, 0.32)'
+      '--alarm-glow': 'rgba(251, 113, 133, 0.32)',
+      '--alarm-soft': 'rgba(251, 113, 133, 0.18)',
+      '--panel-radius': '20px',
+      '--card-radius': '14px',
+      '--btn-radius': '9px'
     }
   }
 };
@@ -144,7 +185,7 @@ function injectGifEnhancementStyles() {
       justify-content: space-between;
       padding: 6px 8px;
       margin-bottom: 8px;
-      border-radius: 8px;
+      border-radius: var(--btn-radius);
       background: rgba(255, 255, 255, 0.04);
       border: 1px solid var(--border);
       font-size: 0.68rem;
@@ -156,7 +197,7 @@ function injectGifEnhancementStyles() {
     }
     .gif-fit-btn {
       padding: 3px 8px;
-      border-radius: 6px;
+      border-radius: var(--btn-radius);
       border: 1px solid var(--border);
       background: rgba(255, 255, 255, 0.04);
       color: var(--text-muted);
@@ -172,7 +213,7 @@ function injectGifEnhancementStyles() {
     }
     .gif-card {
       position: relative;
-      border-radius: 10px;
+      border-radius: var(--btn-radius);
       overflow: hidden;
       aspect-ratio: 16 / 10;
       background: linear-gradient(110deg, rgba(255,255,255,0.03) 8%, rgba(255,255,255,0.09) 18%, rgba(255,255,255,0.03) 33%);
@@ -213,7 +254,7 @@ function injectGifEnhancementStyles() {
       top: 6px;
       left: 6px;
       padding: 2px 6px;
-      border-radius: 4px;
+      border-radius: var(--btn-radius);
       background: rgba(16, 185, 129, 0.92);
       color: #04130e;
       font-size: 0.58rem;
@@ -239,7 +280,7 @@ function ensureThemeBarExists() {
     bar.innerHTML = `
       <span class="theme-label">🎨 Theme</span>
       <div class="theme-pills" id="themeSelector">
-        <button type="button" class="theme-pill" data-theme="midnight">🌙 Night</button>
+        <button type="button" class="theme-pill" data-theme="midnight">⛏️ MC Night</button>
         <button type="button" class="theme-pill capri-pill" data-theme="capri">👾 Capri</button>
         <button type="button" class="theme-pill" data-theme="oled">🩸 OLED</button>
         <button type="button" class="theme-pill" data-theme="canopy">🌿 Forest</button>
@@ -251,6 +292,9 @@ function ensureThemeBarExists() {
     } else {
       synthPanel.prepend(bar);
     }
+  } else {
+    const nightPill = document.querySelector('.theme-pill[data-theme="midnight"]');
+    if (nightPill) nightPill.textContent = '⛏️ MC Night';
   }
 }
 
@@ -282,8 +326,8 @@ function applyTheme(themeKey) {
     const isSelected = btn.getAttribute('data-theme') === themeKey;
     btn.classList.toggle('active', isSelected);
     btn.style.borderColor = isSelected ? cfg.cssVars['--accent'] : 'var(--border)';
-    btn.style.color = isSelected ? cfg.cssVars['--accent'] : 'var(--text-muted)';
-    btn.style.background = isSelected ? cfg.cssVars['--accent-glow'] : 'rgba(255,255,255,0.04)';
+    btn.style.color = isSelected ? '#ffffff' : 'var(--text-muted)';
+    btn.style.background = isSelected ? cfg.cssVars['--accent'] : 'rgba(255,255,255,0.04)';
   });
 }
 
@@ -338,6 +382,7 @@ if (canvas && ctx) {
   function animateNightRain() {
     if (document.visibilityState === 'visible') {
       const themeCfg = THEME_CONFIGS[currentTheme] || THEME_CONFIGS.midnight;
+      const isMinecraftNight = currentTheme === 'midnight';
 
       if (currentActiveBgUrl) {
         ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -364,7 +409,8 @@ if (canvas && ctx) {
       const intensity = baseIntensity * duckFactor;
       const activeCount = Math.floor(drops.length * intensity);
 
-      ctx.lineCap = 'round';
+      // Crisp square pixel ends in Minecraft Night mode; rounded in others
+      ctx.lineCap = isMinecraftNight ? 'butt' : 'round';
 
       for (let i = 0; i < activeCount; i++) {
         const d = drops[i];
@@ -372,30 +418,31 @@ if (canvas && ctx) {
           ? themeCfg.alarmColor
           : themeCfg.dropColors[d.colorIdx % themeCfg.dropColors.length];
 
-        // Boost drop visibility slightly when a GIF background is active
         const bgBoost = currentActiveBgUrl ? 1.25 : 1.0;
         const alphaVal = Math.min(0.85, ((isAlarmRinging || isMaxVolPreview)
           ? d.alpha * 0.95
           : d.alpha * (0.55 + intensity * 0.75)) * bgBoost);
 
         ctx.strokeStyle = `rgba(${rgb}, ${alphaVal.toFixed(3)})`;
-        ctx.lineWidth = (currentLocation === 'window' || currentTheme === 'capri') ? d.width * 1.15 : d.width;
+        ctx.lineWidth = isMinecraftNight ? Math.ceil(d.width * 1.35) : ((currentLocation === 'window' || currentTheme === 'capri') ? d.width * 1.15 : d.width);
 
         const len = d.length * (0.7 + intensity * 0.55);
+        const driftX = isMinecraftNight ? 0 : d.drift * len;
+
         ctx.beginPath();
-        ctx.moveTo(d.x, d.y);
-        ctx.lineTo(d.x + d.drift * len, d.y + len);
+        ctx.moveTo(Math.round(d.x), Math.round(d.y));
+        ctx.lineTo(Math.round(d.x + driftX), Math.round(d.y + len));
         ctx.stroke();
 
         d.y += d.speed * (0.7 + intensity * 0.6);
-        d.x += d.drift;
+        if (!isMinecraftNight) d.x += d.drift;
 
         if (d.y > canvas.height) {
           if (Math.random() < 0.22 && splashes.length < 28) {
             splashes.push({
               x: d.x,
               y: canvas.height - (2 + Math.random() * 14),
-              r: 1.0,
+              r: 1.5,
               maxR: 5 + Math.random() * 7,
               alpha: alphaVal * 0.85,
               rgb: rgb
@@ -408,14 +455,18 @@ if (canvas && ctx) {
         if (d.x < 0) d.x = canvas.width;
       }
 
-      // Render subtle ground/sill splash ripples
+      // Render splash ripples (blocky rectangles in Minecraft mode, ellipses in others)
       for (let s = splashes.length - 1; s >= 0; s--) {
         const sp = splashes[s];
         ctx.strokeStyle = `rgba(${sp.rgb}, ${sp.alpha.toFixed(3)})`;
-        ctx.lineWidth = 0.85;
+        ctx.lineWidth = isMinecraftNight ? 1.5 : 0.85;
         ctx.beginPath();
-        ctx.ellipse(sp.x, sp.y, sp.r, sp.r * 0.32, 0, 0, Math.PI * 2);
-        ctx.stroke();
+        if (isMinecraftNight) {
+          ctx.strokeRect(Math.round(sp.x - sp.r), Math.round(sp.y - sp.r * 0.3), Math.round(sp.r * 2), Math.round(sp.r * 0.6));
+        } else {
+          ctx.ellipse(sp.x, sp.y, sp.r, sp.r * 0.32, 0, 0, Math.PI * 2);
+          ctx.stroke();
+        }
 
         sp.r += 0.45;
         sp.alpha *= 0.88;
@@ -781,7 +832,7 @@ async function fetchOnlineGifs(query, limit = 24) {
 
   const q = encodeURIComponent(trimmed);
 
-  // 1. Primary Engine: Tenor Public GIF API (Fast, high-res & reliable)
+  // 1. Primary Engine: Tenor Public GIF API
   try {
     const tenorUrl = `https://g.tenor.com/v1/search?q=${q}&key=${TENOR_PUBLIC_KEY}&limit=${limit}&media_filter=minimal`;
     const res = await fetch(tenorUrl);
@@ -836,7 +887,6 @@ async function fetchOnlineGifs(query, limit = 24) {
   return matched.length > 0 ? matched : allPresets;
 }
 
-// Smooth Off-Screen Preloader so GIF Wallpapers Never Flash Blank
 var pendingBgPreloadUrl = '';
 
 function applyWallpaperBackground(url, opacityVal = currentBgOpacity, autoFit = null) {
@@ -868,7 +918,6 @@ function applyWallpaperBackground(url, opacityVal = currentBgOpacity, autoFit = 
     return;
   }
 
-  // If only adjusting the opacity slider on the already-loaded GIF, update immediately
   if (normalizedUrl === currentActiveBgUrl && bgGifLayer.style.backgroundImage.includes(normalizedUrl.slice(0, 24))) {
     bgGifLayer.style.opacity = (currentBgOpacity / 100).toFixed(2);
     try { localStorage.setItem(STORAGE_KEYS.BG_OPACITY, String(currentBgOpacity)); } catch (e) {}
@@ -882,7 +931,6 @@ function applyWallpaperBackground(url, opacityVal = currentBgOpacity, autoFit = 
     openWallpaperBtn.classList.add('active-dark');
   }
 
-  // Save to storage (guarding against oversized base64 local files)
   try {
     if (!normalizedUrl.startsWith('data:') || normalizedUrl.length < 2200000) {
       localStorage.setItem(STORAGE_KEYS.BG_URL, currentActiveBgUrl);
@@ -890,7 +938,6 @@ function applyWallpaperBackground(url, opacityVal = currentBgOpacity, autoFit = 
     localStorage.setItem(STORAGE_KEYS.BG_OPACITY, String(currentBgOpacity));
   } catch (e) {}
 
-  // Preload image in memory before swapping backgroundImage
   const preloader = new Image();
   preloader.onload = () => {
     if (pendingBgPreloadUrl !== normalizedUrl) return;
@@ -899,7 +946,6 @@ function applyWallpaperBackground(url, opacityVal = currentBgOpacity, autoFit = 
   };
   preloader.onerror = () => {
     if (pendingBgPreloadUrl !== normalizedUrl) return;
-    // Apply anyway in case CORS/opaque response blocked Image() onload
     bgGifLayer.style.backgroundImage = `url("${normalizedUrl}")`;
     bgGifLayer.style.opacity = (currentBgOpacity / 100).toFixed(2);
   };
@@ -923,7 +969,6 @@ function toggleFavorite(gifObj) {
     });
   }
   try {
-    // Only persist favorites that won't overflow localStorage
     const storableFavs = favoriteGifs.filter(f => !f.url.startsWith('data:') || f.url.length < 1500000);
     localStorage.setItem(STORAGE_KEYS.FAV_GIFS, JSON.stringify(storableFavs));
   } catch (e) {}
@@ -984,7 +1029,6 @@ function renderCurrentGifGrid() {
     if (imgEl) {
       imgEl.addEventListener('load', () => card.classList.add('loaded'));
       imgEl.addEventListener('error', () => {
-        // Fallback if thumbnail URL fails
         if (imgEl.src !== item.url) {
           imgEl.src = item.url;
         } else {
