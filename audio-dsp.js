@@ -1,5 +1,5 @@
 // =========================================================================
-// 1. AUDIO-DPS.JS - SHARED STATE, HARDWARE AUDIO, RAIN WAV & THUNDER DSP
+// 1. AUDIO-DPS.JS - SHARED STATE, RAIN WAV, C418 AMBIENT & THUNDER DSP
 // =========================================================================
 
 // Clear any stale Service Worker caches so updates apply immediately
@@ -7,7 +7,24 @@ if ('caches' in window) {
   caches.keys().then(keys => keys.forEach(k => caches.delete(k))).catch(() => {});
 }
 
-// --- 1. NATIVE HARDWARE AUDIO PLAYERS (MOBILE LOCK-SCREEN CERTIFIED) ---
+// --- 1. NATIVE HARDWARE AUDIO PLAYERS (LOCK-SCREEN SAFE OFF-SCREEN ANCHORS) ---
+function applyLockScreenSafeAudioStyles(el) {
+  el.loop = true;
+  el.playsInline = true;
+  el.setAttribute('playsinline', 'true');
+  el.setAttribute('webkit-playsinline', 'true');
+  el.setAttribute('x-webkit-airplay', 'allow');
+  el.preload = 'auto';
+  // Keep in layout tree (not display:none) so iOS/Android do not suspend background playback
+  el.style.position = 'fixed';
+  el.style.top = '-9999px';
+  el.style.left = '-9999px';
+  el.style.width = '1px';
+  el.style.height = '1px';
+  el.style.opacity = '0.01';
+  el.style.pointerEvents = 'none';
+}
+
 var rainPlayer = document.getElementById('rainPlayer')
   || document.getElementById('rainPlayerA')
   || document.getElementById('silentAudioAnchor');
@@ -17,14 +34,7 @@ if (!rainPlayer) {
   rainPlayer.id = 'rainPlayer';
   document.body.appendChild(rainPlayer);
 }
-
-rainPlayer.loop = true;
-rainPlayer.playsInline = true;
-rainPlayer.setAttribute('playsinline', 'true');
-rainPlayer.setAttribute('webkit-playsinline', 'true');
-rainPlayer.setAttribute('x-webkit-airplay', 'allow');
-rainPlayer.preload = 'auto';
-rainPlayer.style.display = 'none';
+applyLockScreenSafeAudioStyles(rainPlayer);
 
 var alarmPlayer = document.getElementById('alarmPlayer');
 if (!alarmPlayer) {
@@ -32,14 +42,7 @@ if (!alarmPlayer) {
   alarmPlayer.id = 'alarmPlayer';
   document.body.appendChild(alarmPlayer);
 }
-
-alarmPlayer.loop = true;
-alarmPlayer.playsInline = true;
-alarmPlayer.setAttribute('playsinline', 'true');
-alarmPlayer.setAttribute('webkit-playsinline', 'true');
-alarmPlayer.setAttribute('x-webkit-airplay', 'allow');
-alarmPlayer.preload = 'auto';
-alarmPlayer.style.display = 'none';
+applyLockScreenSafeAudioStyles(alarmPlayer);
 
 var thunderPlayer = document.getElementById('thunderPlayer');
 if (!thunderPlayer) {
@@ -47,14 +50,8 @@ if (!thunderPlayer) {
   thunderPlayer.id = 'thunderPlayer';
   document.body.appendChild(thunderPlayer);
 }
-
+applyLockScreenSafeAudioStyles(thunderPlayer);
 thunderPlayer.loop = false;
-thunderPlayer.playsInline = true;
-thunderPlayer.setAttribute('playsinline', 'true');
-thunderPlayer.setAttribute('webkit-playsinline', 'true');
-thunderPlayer.setAttribute('x-webkit-airplay', 'allow');
-thunderPlayer.preload = 'auto';
-thunderPlayer.style.display = 'none';
 
 // --- 2. GLOBAL SHARED STATE & CONSTANTS (DECLARED ONCE) ---
 var currentRainBlob = null;
@@ -68,7 +65,8 @@ var pendingHiddenRebuild = false;
 
 var SAMPLE_RATE = 24000;
 var BLOCK_SECONDS = 20.0;
-var CHAIN_BLOCKS = 18;
+// 6 blocks = 2 minutes per WAV file (~11 MB RAM) so mobile OS never evicts the Blob during sleep
+var CHAIN_BLOCKS = 6;
 
 var STORAGE_KEYS = {
   ALARMS: 'gnr_alarms_v1',
@@ -79,11 +77,15 @@ var STORAGE_KEYS = {
   BG_OPACITY: 'gnr_bg_opacity',
   FAV_GIFS: 'gnr_fav_gifs',
   THUNDER: 'gnr_thunder_mode',
-  THUNDER_VOL: 'gnr_thunder_vol_v1'
+  THUNDER_VOL: 'gnr_thunder_vol_v1',
+  C418_MODE: 'gnr_c418_mode_v1',
+  C418_VOL: 'gnr_c418_vol_v1'
 };
 
 var currentThunderMode = 'off'; // 'off' | 'distant' | 'rolling' | 'storm'
-var currentThunderVol = 80;     // 10% to 100% independent thunder intensity
+var currentThunderVol = 80;
+var currentC418Mode = 'lullaby'; // 'off' | 'lullaby' | 'sweden' | 'wethands'
+var currentC418Vol = 65;         // 10% to 100% ambient music mix level
 var thunderAutoTimer = null;
 var lightningFlashAlpha = 0;
 var selectedAudioSinkId = 'default';
@@ -91,9 +93,12 @@ var selectedAudioSinkId = 'default';
 try {
   currentThunderMode = localStorage.getItem(STORAGE_KEYS.THUNDER) || 'off';
   const savedTVol = Number(localStorage.getItem(STORAGE_KEYS.THUNDER_VOL));
-  if (!isNaN(savedTVol) && savedTVol >= 10 && savedTVol <= 100) {
-    currentThunderVol = savedTVol;
-  }
+  if (!isNaN(savedTVol) && savedTVol >= 10 && savedTVol <= 100) currentThunderVol = savedTVol;
+
+  currentC418Mode = localStorage.getItem(STORAGE_KEYS.C418_MODE) || 'lullaby';
+  const savedCVol = Number(localStorage.getItem(STORAGE_KEYS.C418_VOL));
+  if (!isNaN(savedCVol) && savedCVol >= 10 && savedCVol <= 100) currentC418Vol = savedCVol;
+
   selectedAudioSinkId = localStorage.getItem(STORAGE_KEYS.SINK_ID) || 'default';
 } catch (e) {}
 
@@ -137,22 +142,23 @@ function triggerHaptic(pattern = [60]) {
   }
 }
 
-// --- INJECT MOBILE-FRIENDLY TOUCH STYLES FOR THUNDER, THEME & OUTPUT BARS ---
+// --- INJECT MOBILE-FRIENDLY TOUCH STYLES FOR C418 MUSIC, THUNDER & OUTPUT BARS ---
 function injectMobileAccessibleBarStyles() {
   if (document.getElementById('gnrMobileAccessibleStyles')) return;
   const style = document.createElement('style');
   style.id = 'gnrMobileAccessibleStyles';
   style.textContent = `
-    #thunderControlBar {
+    #thunderControlBar,
+    #c418ControlBar {
       grid-column: 1 / -1 !important;
       display: flex;
       flex-direction: column;
       gap: 8px;
       padding: 10px 12px;
-      border-radius: 12px;
-      background: rgba(255, 255, 255, 0.035);
+      border-radius: var(--card-radius);
+      background: var(--card-bg);
       border: 1px solid var(--border);
-      margin-top: 4px;
+      margin-bottom: 10px;
     }
     .thunder-header-row {
       display: flex;
@@ -166,22 +172,22 @@ function injectMobileAccessibleBarStyles() {
       align-items: center;
       gap: 6px;
       font-size: 0.74rem;
-      font-weight: 600;
+      font-weight: 700;
       color: var(--text-main);
     }
     .thunder-mode-sub {
       font-size: 0.64rem;
       color: var(--accent);
-      font-weight: 500;
-      opacity: 0.9;
+      font-weight: 600;
+      opacity: 0.95;
     }
     .thunder-strike-cta {
       min-height: 36px;
       padding: 6px 14px !important;
-      border-radius: 8px !important;
+      border-radius: var(--btn-radius) !important;
       font-size: 0.72rem !important;
-      font-weight: 600 !important;
-      background: var(--accent-glow) !important;
+      font-weight: 700 !important;
+      background: var(--accent-soft) !important;
       border: 1px solid var(--accent) !important;
       color: var(--text-main) !important;
       display: inline-flex;
@@ -203,12 +209,12 @@ function injectMobileAccessibleBarStyles() {
     .thunder-pill-btn {
       min-height: 42px;
       padding: 6px 4px;
-      border-radius: 9px;
+      border-radius: var(--btn-radius);
       border: 1px solid var(--border);
       background: rgba(255, 255, 255, 0.04);
       color: var(--text-muted);
       font-size: 0.70rem;
-      font-weight: 500;
+      font-weight: 600;
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -225,9 +231,9 @@ function injectMobileAccessibleBarStyles() {
     }
     .thunder-pill-btn.active {
       border-color: var(--accent);
-      background: var(--accent-glow);
+      background: var(--accent-soft);
       color: var(--text-main);
-      font-weight: 600;
+      font-weight: 700;
       box-shadow: 0 0 12px var(--accent-glow);
     }
     .thunder-vol-row {
@@ -245,10 +251,9 @@ function injectMobileAccessibleBarStyles() {
     }
     .thunder-vol-row input[type="range"] {
       flex: 1;
-      height: 24px;
+      height: 20px;
       cursor: pointer;
     }
-    /* Mobile Responsive Enhancements for Phone Screens */
     @media (max-width: 540px) {
       .thunder-grid-pills {
         grid-template-columns: repeat(2, 1fr);
@@ -293,7 +298,224 @@ function injectMobileAccessibleBarStyles() {
 
 injectMobileAccessibleBarStyles();
 
-// --- 3. LOCATION-ACCURATE, SURFACE-DOMINANT & EMBEDDED THUNDER WAV GENERATOR ---
+// =========================================================================
+// 3. PROCEDURAL C418 AMBIENT MUSIC MIXER (PLAYS INSIDE THE RAIN ENGINE)
+// =========================================================================
+
+/**
+ * Synthesizes C418's iconic Minecraft felt-piano compositions directly into the
+ * 20-second circular stereo rain buffer (chL, chR) so it plays continuously
+ * alongside the rain and never stops when the phone screen is off.
+ */
+function synthesizeC418AmbientIntoBuffers(chL, chR, sr, mode, musicGainNorm) {
+  if (!mode || mode === 'off' || musicGainNorm <= 0.01) return;
+
+  const numSamples = chL.length;
+  const mL = new Float32Array(numSamples);
+  const mR = new Float32Array(numSamples);
+
+  // Musical Pitch Frequencies (Hz)
+  const G2 = 98.00, A2 = 110.00, B2 = 123.47, C3 = 130.81, D3 = 146.83, E3 = 164.81, Fsharp3 = 185.00, G3 = 196.00, A3 = 220.00, B3 = 246.94;
+  const C4 = 261.63, Csharp4 = 277.18, D4 = 293.66, E4 = 329.63, Fsharp4 = 369.99, G4 = 392.00, A4 = 440.00, B4 = 493.88;
+  const C5 = 523.25, Csharp5 = 554.37, D5 = 587.33, E5 = 659.25, Fsharp5 = 739.99;
+
+  const events = [];
+
+  if (mode === 'lullaby') {
+    // --- TRACK 1: C418 "SUBWOOFER LULLABY" (20s Seamless Loop) ---
+    events.push(
+      { sec: 0.10, freq: C3, sub: G2, vel: 0.78, pan: -0.15, dur: 9.2 },
+      { sec: 10.10, freq: C3, sub: G2, vel: 0.76, pan: 0.15, dur: 9.2 }
+    );
+
+    // Gentle C4 -> B3 -> G3 -> B3 Heartbeat Ostinato
+    const ost = [C4, B3, G3, B3];
+    for (let step = 0; step < 20; step++) {
+      const f = ost[step % 4];
+      events.push({
+        sec: step * 1.0,
+        freq: f,
+        sub: f * 0.5,
+        vel: 0.36 + (step % 2 === 0 ? 0.06 : 0),
+        pan: step % 2 === 0 ? -0.25 : 0.25,
+        dur: 2.1
+      });
+    }
+
+    // Nostalgic High Felt-Piano Melody
+    const lullabyMelody = [
+      { sec: 2.00, freq: C5, vel: 0.86, pan:  0.20, dur: 3.6 },
+      { sec: 4.00, freq: D5, vel: 0.80, pan: -0.18, dur: 2.2 },
+      { sec: 5.00, freq: D5, vel: 0.76, pan: -0.14, dur: 2.0 },
+      { sec: 6.00, freq: E5, vel: 0.90, pan:  0.28, dur: 3.4 },
+      { sec: 7.00, freq: E5, vel: 0.84, pan:  0.22, dur: 3.0 },
+      { sec: 8.00, freq: D5, vel: 0.78, pan: -0.20, dur: 2.4 },
+      { sec: 9.00, freq: D5, vel: 0.74, pan: -0.16, dur: 2.2 },
+      { sec: 10.00, freq: B4, vel: 0.80, pan: 0.15, dur: 2.8 },
+      { sec: 11.00, freq: C5, vel: 0.88, pan: -0.22, dur: 3.4 },
+      { sec: 12.00, freq: B4, vel: 0.78, pan: 0.18, dur: 2.2 },
+      { sec: 13.00, freq: G4, vel: 0.82, pan: -0.15, dur: 3.5 },
+      { sec: 14.50, freq: B4, vel: 0.76, pan: 0.20, dur: 2.4 },
+      { sec: 15.80, freq: E5, vel: 0.88, pan: -0.28, dur: 3.4 },
+      { sec: 17.00, freq: D5, vel: 0.82, pan: 0.22, dur: 3.0 },
+      { sec: 18.20, freq: C5, vel: 0.85, pan: 0.00, dur: 3.6 }
+    ];
+    lullabyMelody.forEach(m => events.push({ ...m, sub: m.freq * 0.5 }));
+
+  } else if (mode === 'sweden') {
+    // --- TRACK 2: C418 "SWEDEN" (Calm D-Major / G-Major / B-Minor Chord Progression) ---
+    const swedenChords = [
+      // Bar 1: D Major 7 (D3, A3, F#4)
+      { sec: 0.20, freq: D3, sub: D3 * 0.5, vel: 0.78, pan: -0.20, dur: 4.6 },
+      { sec: 0.35, freq: A3, sub: D3,       vel: 0.56, pan:  0.15, dur: 4.4 },
+      { sec: 0.50, freq: Fsharp4, sub: A3,  vel: 0.68, pan:  0.25, dur: 4.4 },
+      // Bar 2: G Major 7 (G2, D3, B3, F#4)
+      { sec: 5.00, freq: G2, sub: G2,       vel: 0.82, pan: -0.25, dur: 4.6 },
+      { sec: 5.15, freq: D3, sub: G2,       vel: 0.58, pan:  0.10, dur: 4.4 },
+      { sec: 5.30, freq: B3, sub: D3,       vel: 0.66, pan:  0.28, dur: 4.4 },
+      // Bar 3: B Minor 7 (B2, F#3, D4, A4)
+      { sec: 10.00, freq: B2, sub: B2 * 0.5, vel: 0.78, pan: -0.18, dur: 4.6 },
+      { sec: 10.15, freq: Fsharp3, sub: B2,  vel: 0.56, pan:  0.18, dur: 4.4 },
+      { sec: 10.30, freq: D4, sub: Fsharp3,  vel: 0.65, pan: -0.22, dur: 4.4 },
+      // Bar 4: A Major 6 (A2, E3, C#4, E4)
+      { sec: 15.00, freq: A2, sub: A2 * 0.5, vel: 0.80, pan: -0.15, dur: 4.6 },
+      { sec: 15.15, freq: E3, sub: A2,       vel: 0.58, pan:  0.15, dur: 4.4 },
+      { sec: 15.30, freq: Csharp4, sub: E3,  vel: 0.64, pan:  0.22, dur: 4.4 }
+    ];
+    swedenChords.forEach(c => events.push(c));
+
+    // Iconic Sweden Top Piano Line
+    const swedenMelody = [
+      { sec: 1.40, freq: A4,      vel: 0.82, pan: -0.20, dur: 2.8 },
+      { sec: 2.60, freq: B4,      vel: 0.85, pan:  0.22, dur: 2.8 },
+      { sec: 3.80, freq: Csharp5, vel: 0.88, pan: -0.15, dur: 3.2 },
+      { sec: 6.20, freq: D5,      vel: 0.90, pan:  0.25, dur: 3.0 },
+      { sec: 7.50, freq: Fsharp5, vel: 0.92, pan: -0.28, dur: 3.4 },
+      { sec: 8.80, freq: E5,      vel: 0.86, pan:  0.18, dur: 3.2 },
+      { sec: 11.40, freq: D5,     vel: 0.88, pan: -0.22, dur: 2.8 },
+      { sec: 12.70, freq: B4,     vel: 0.82, pan:  0.20, dur: 2.8 },
+      { sec: 13.90, freq: A4,     vel: 0.84, pan: -0.18, dur: 3.2 },
+      { sec: 16.40, freq: Fsharp4, vel: 0.86, pan: 0.15, dur: 3.4 },
+      { sec: 17.80, freq: E4,     vel: 0.80, pan:  0.00, dur: 3.5 }
+    ];
+    swedenMelody.forEach(m => events.push({ ...m, sub: m.freq * 0.5 }));
+
+  } else if (mode === 'wethands') {
+    // --- TRACK 3: C418 "WET HANDS" (Gentle Arpeggiated Acoustic Piano) ---
+    const wetArp = [
+      // Phrase 1 (A Major 9th arpeggio)
+      { sec: 0.20, freq: A2,      vel: 0.76, pan: -0.30, dur: 4.5 },
+      { sec: 0.85, freq: E3,      vel: 0.58, pan: -0.15, dur: 3.8 },
+      { sec: 1.50, freq: B3,      vel: 0.64, pan:  0.10, dur: 3.4 },
+      { sec: 2.15, freq: Csharp4, vel: 0.72, pan:  0.25, dur: 3.2 },
+      { sec: 2.80, freq: E4,      vel: 0.78, pan: -0.20, dur: 3.0 },
+      { sec: 3.45, freq: B4,      vel: 0.85, pan:  0.28, dur: 3.4 },
+      { sec: 4.10, freq: Csharp5, vel: 0.88, pan: -0.15, dur: 3.6 },
+      // Phrase 2 (D Major 9th arpeggio)
+      { sec: 5.20, freq: D3,      vel: 0.78, pan: -0.25, dur: 4.5 },
+      { sec: 5.85, freq: A3,      vel: 0.60, pan:  0.12, dur: 3.8 },
+      { sec: 6.50, freq: E4,      vel: 0.68, pan: -0.18, dur: 3.4 },
+      { sec: 7.15, freq: Fsharp4, vel: 0.76, pan:  0.22, dur: 3.2 },
+      { sec: 7.80, freq: A4,      vel: 0.84, pan: -0.24, dur: 3.4 },
+      { sec: 8.45, freq: E5,      vel: 0.90, pan:  0.30, dur: 3.6 },
+      { sec: 9.15, freq: Csharp5, vel: 0.82, pan: -0.12, dur: 3.4 },
+      // Phrase 3 (F# Minor 7th arpeggio)
+      { sec: 10.20, freq: Fsharp3, vel: 0.74, pan: -0.22, dur: 4.5 },
+      { sec: 10.85, freq: Csharp4, vel: 0.60, pan: 0.15, dur: 3.6 },
+      { sec: 11.50, freq: A4,      vel: 0.76, pan: -0.20, dur: 3.4 },
+      { sec: 12.15, freq: B4,      vel: 0.82, pan:  0.24, dur: 3.2 },
+      { sec: 12.80, freq: A4,      vel: 0.78, pan: -0.16, dur: 3.0 },
+      { sec: 13.45, freq: E4,      vel: 0.72, pan:  0.18, dur: 3.2 },
+      // Phrase 4 (E6 / G Major warm resolution)
+      { sec: 15.00, freq: G2,      vel: 0.80, pan: -0.28, dur: 4.8 },
+      { sec: 15.70, freq: D3,      vel: 0.62, pan:  0.14, dur: 4.2 },
+      { sec: 16.40, freq: B3,      vel: 0.70, pan: -0.18, dur: 3.8 },
+      { sec: 17.10, freq: Fsharp4, vel: 0.82, pan:  0.22, dur: 3.6 },
+      { sec: 17.85, freq: E4,      vel: 0.84, pan: -0.10, dur: 3.6 },
+      { sec: 18.60, freq: D4,      vel: 0.78, pan:  0.00, dur: 3.4 }
+    ];
+    wetArp.forEach(w => events.push({ ...w, sub: w.freq * 0.5 }));
+  }
+
+  // Synthesize Felt Upright Piano Notes with Circular Wrap-Around
+  const attackSec = 0.042;
+  const detuneHz = 0.45;
+
+  events.forEach(ev => {
+    const startIdx = Math.floor(ev.sec * sr);
+    const freq = ev.freq;
+    const subF = ev.sub || (freq * 0.5);
+    const decaySec = ev.dur || 3.4;
+    const noteSamples = Math.floor(sr * Math.min(BLOCK_SECONDS - 0.2, decaySec * 1.45));
+    const fadeOutSamples = Math.floor(sr * 0.30);
+
+    const gainL = Math.cos((ev.pan + 1) * Math.PI / 4) * ev.vel;
+    const gainR = Math.sin((ev.pan + 1) * Math.PI / 4) * ev.vel;
+
+    const p0 = Math.random() * Math.PI * 2;
+    const p1 = Math.random() * Math.PI * 2;
+
+    for (let i = 0; i < noteSamples; i++) {
+      const cIdx = (startIdx + i) % numSamples;
+      const t = i / sr;
+
+      const attack = t < attackSec
+        ? 0.5 * (1.0 - Math.cos(Math.PI * (t / attackSec)))
+        : 1.0;
+
+      let tailWin = 1.0;
+      if (i > noteSamples - fadeOutSamples) {
+        const rem = (noteSamples - i) / fadeOutSamples;
+        tailWin = 0.5 * (1.0 - Math.cos(Math.PI * Math.max(0, rem)));
+      }
+
+      const envMain = attack * Math.exp(-t / (decaySec * 0.45)) * tailWin;
+      const envSub  = attack * Math.exp(-t / (decaySec * 0.60)) * tailWin;
+      const envHarm = attack * Math.exp(-t / (decaySec * 0.22)) * tailWin;
+
+      const fundL = Math.sin(2 * Math.PI * (freq - detuneHz * 0.5) * t + p0);
+      const fundR = Math.sin(2 * Math.PI * (freq + detuneHz * 0.5) * t + p1);
+      const subWave = Math.sin(2 * Math.PI * subF * t);
+      const harmWave = Math.sin(2 * Math.PI * (freq * 2.001) * t);
+
+      const sigL = (fundL * 0.56 * envMain + subWave * 0.32 * envSub + harmWave * 0.11 * envHarm);
+      const sigR = (fundR * 0.56 * envMain + subWave * 0.32 * envSub + harmWave * 0.11 * envHarm);
+
+      mL[cIdx] += sigL * gainL;
+      mR[cIdx] += sigR * gainR;
+    }
+  });
+
+  // Circular Hall Reverb & Mellow Felt Low-Pass Filter (1950 Hz)
+  const tap1 = Math.floor(sr * 0.135);
+  const tap2 = Math.floor(sr * 0.295);
+  const tap3 = Math.floor(sr * 0.465);
+  const lpAlpha = (2 * Math.PI * 1950) / (sr + 2 * Math.PI * 1950);
+
+  let revL = 0, revR = 0;
+  let filtL = 0, filtR = 0;
+  const masterMusicScale = musicGainNorm * 0.28;
+
+  for (let i = 0; i < numSamples; i++) {
+    const i1 = (i - tap1 + numSamples) % numSamples;
+    const i2 = (i - tap2 + numSamples) % numSamples;
+    const i3 = (i - tap3 + numSamples) % numSamples;
+
+    const echoL = mR[i1] * 0.45 + mL[i2] * 0.32 + mR[i3] * 0.22;
+    const echoR = mL[i1] * 0.45 + mR[i2] * 0.32 + mL[i3] * 0.22;
+
+    revL += 0.22 * (echoL - revL);
+    revR += 0.22 * (echoR - revR);
+
+    filtL += lpAlpha * ((mL[i] + revL * 0.45) - filtL);
+    filtR += lpAlpha * ((mR[i] + revR * 0.45) - filtR);
+
+    chL[i] += filtL * masterMusicScale;
+    chR[i] += filtR * masterMusicScale;
+  }
+}
+
+// --- 4. LOCATION-ACCURATE, SURFACE-DOMINANT, C418 & THUNDER WAV GENERATOR ---
 function generateSeamlessRainWavBlob(params) {
   const sr = SAMPLE_RATE;
   const numSamples = Math.floor(sr * BLOCK_SECONDS);
@@ -653,6 +875,11 @@ function generateSeamlessRainWavBlob(params) {
     chR[i] += revLpR * verbMix;
   }
 
+  // --- LAYER IN NORMAL-SYSTEM C418 MINECRAFT AMBIENT PIANO ---
+  if (currentC418Mode && currentC418Mode !== 'off') {
+    synthesizeC418AmbientIntoBuffers(chL, chR, sr, currentC418Mode, currentC418Vol / 100);
+  }
+
   // --- EMBEDDED LOCK-SCREEN THUNDER (PHYSICAL N-WAVE SYNTHESIS) ---
   if (thunderMode !== 'off' && typeof synthesizePhysicalThunderIntoBuffers === 'function') {
     const eventsToBake = thunderMode === 'storm' ? 2 : 1;
@@ -697,7 +924,7 @@ function generateSeamlessRainWavBlob(params) {
   const pcmBuffer = new ArrayBuffer(singleChunkByteSize);
   const pcmView = new DataView(pcmBuffer);
   let offset = 0;
-  const warmGain = 1.75;
+  const warmGain = 1.65;
 
   for (let i = 0; i < numSamples; i++) {
     const sL = Math.tanh(chL[i] * warmGain) * 0.95;
@@ -717,7 +944,7 @@ function generateSeamlessRainWavBlob(params) {
   return new Blob(parts, { type: 'audio/wav' });
 }
 
-// --- 4. NATURAL, PLEASANT VOLUME CURVE (DUCKING FLOOR >= 0.22) ---
+// --- 5. NATURAL, PLEASANT VOLUME CURVE (DUCKING FLOOR >= 0.22) ---
 function getTargetRainVolume() {
   const masterVal = masterSlider ? Number(masterSlider.value) : 75;
   if (masterVal <= 0) return 0.0;
@@ -736,7 +963,7 @@ function getTargetRainVolume() {
   return Math.max(0.03, pleasantVol);
 }
 
-// --- 5. HARDENED AUDIO WATCHDOGS (DESKTOP + MOBILE LOCK SCREEN) ---
+// --- 6. HARDENED AUDIO WATCHDOGS (NATIVE HARDWARE LOOPING FOR SLEEP MODE) ---
 function ensureRainPlaying() {
   if (!isPlaying || isSwappingRainSource || isTransitioningWakeLock) return;
   if (!rainPlayer.src && currentRainBlobUrl) {
@@ -744,15 +971,14 @@ function ensureRainPlaying() {
   }
   rainPlayer.volume = getTargetRainVolume();
   if (rainPlayer.paused || rainPlayer.ended) {
-    if (rainPlayer.ended) rainPlayer.currentTime = 0;
     const p = rainPlayer.play();
     if (p !== undefined) p.catch(() => {});
   }
 }
 
 rainPlayer.addEventListener('pause', () => {
-  if (isPlaying && !isSwappingRainSource && !isTransitioningWakeLock) {
-    setTimeout(ensureRainPlaying, 40);
+  if (isPlaying && !isSwappingRainSource && !isTransitioningWakeLock && document.visibilityState === 'visible') {
+    setTimeout(ensureRainPlaying, 80);
   }
 });
 
@@ -790,23 +1016,13 @@ rainPlayer.addEventListener('playing', () => {
 });
 
 rainPlayer.addEventListener('timeupdate', () => {
-  if (rainPlayer.duration && rainPlayer.currentTime > rainPlayer.duration - 0.45) {
-    rainPlayer.currentTime = 0.05;
-  }
+  // Purely check alarms; let native rainPlayer.loop = true handle lock-screen looping
   if (typeof updateClockAndCheckAlarms === 'function') updateClockAndCheckAlarms();
 });
 
 // =========================================================================
-// 6. UPGRADED 4-STAGE PHYSICAL N-WAVE THUNDER & LIGHTNING ENGINE
+// 7. UPGRADED 4-STAGE PHYSICAL N-WAVE THUNDER & LIGHTNING ENGINE
 // =========================================================================
-
-/**
- * 4-Stage Physical Thunder Synthesis:
- * 1) Electrostatic stepped-leader pre-crackle (Storm/Close mode)
- * 2) Supersonic Bipolar N-Wave shockwave crack (t * exp(-t/tau))
- * 3) Pitch-dropping acoustic pressure boom (92 Hz -> 28 Hz) — zero artificial hum
- * 4) Multi-segment atmospheric rolling turbulence + 4-tap canyon stereo echoes
- */
 function synthesizePhysicalThunderIntoBuffers(chL, chR, sr, startSampleOffset, mode, distNorm, depthNorm, isCircular = false) {
   const totalLen = chL.length;
   const proximity = Math.max(0.05, Math.min(1.0, 1.0 - distNorm));
@@ -823,12 +1039,10 @@ function synthesizePhysicalThunderIntoBuffers(chL, chR, sr, startSampleOffset, m
   const strikeGainL = Math.cos((startPan + 1) * Math.PI / 4);
   const strikeGainR = Math.sin((startPan + 1) * Math.PI / 4);
 
-  // --- STAGE 1: ELECTROSTATIC STEPPED-LEADER PRE-CRACKLE & N-WAVE SNAP (STORM / ROLLING) ---
   if (mode === 'storm' || (mode === 'rolling' && proximity > 0.45)) {
     const leaderDur = Math.floor(sr * (mode === 'storm' ? 0.055 : 0.032));
     const snapIntensity = mode === 'storm' ? (0.85 + 0.35 * proximity) : (0.32 * proximity);
 
-    // Micro-arcs before main trunk discharge
     const numSparks = mode === 'storm' ? 14 : 6;
     for (let sp = 0; sp < numSparks; sp++) {
       const spStart = Math.floor(Math.random() * leaderDur);
@@ -843,7 +1057,6 @@ function synthesizePhysicalThunderIntoBuffers(chL, chR, sr, startSampleOffset, m
       }
     }
 
-    // Supersonic N-Wave Shock Impulse (Bipolar pressure wave)
     const nWaveOffset = leaderDur;
     const nWaveLen = Math.floor(sr * (mode === 'storm' ? 0.042 : 0.028));
     const tau = sr * (mode === 'storm' ? 0.0045 : 0.0075);
@@ -861,7 +1074,6 @@ function synthesizePhysicalThunderIntoBuffers(chL, chR, sr, startSampleOffset, m
     }
   }
 
-  // --- STAGE 2: MULTI-SEGMENT TORTUOUS BOLT CHANNEL RUMBLE ---
   const numSegments = mode === 'storm' ? 20 : (mode === 'rolling' ? 16 : 12);
   const segments = [];
   let cursorSec = mode === 'storm' ? 0.05 : (mode === 'rolling' ? 0.12 : 0.28);
@@ -869,20 +1081,15 @@ function synthesizePhysicalThunderIntoBuffers(chL, chR, sr, startSampleOffset, m
   for (let s = 0; s < numSegments; s++) {
     const normIdx = s / numSegments;
     const segStart = cursorSec;
-
-    // Close segments arrive with fast attack; distant segments swell smoothly
     const segAttack = (mode === 'storm' && s < 4)
       ? 0.008 + normIdx * 0.04 + Math.random() * 0.015
       : (0.045 + normIdx * 0.24 + Math.random() * 0.09);
 
     const segDecay = 0.28 + normIdx * 1.05 + Math.random() * 0.42;
-
-    // Natural clumping (secondary cloud-to-cloud branches at s=3 and s=7)
     let segAmp = Math.pow(1.0 - normIdx * 0.68, 1.30) * (0.55 + Math.random() * 0.60);
     if (s === 0 && mode === 'storm') segAmp = 1.32;
     if (s === 3 || s === 7) segAmp *= 1.35;
 
-    // Atmospheric high-frequency absorption over distance
     const startCutoff = mode === 'distant'
       ? (155 - normIdx * 95)
       : mode === 'storm'
@@ -890,8 +1097,6 @@ function synthesizePhysicalThunderIntoBuffers(chL, chR, sr, startSampleOffset, m
       : (780 * Math.pow(0.24, normIdx) + 50);
 
     const endCutoff = Math.max(32, startCutoff * 0.26);
-
-    // Pitch-dropping chest thump parameters per segment (no static sine hum)
     const boomStartHz = (mode === 'storm' ? 88 : 68) * (1.0 - normIdx * 0.35);
     const boomEndHz = 26 + Math.random() * 8;
 
@@ -935,7 +1140,6 @@ function synthesizePhysicalThunderIntoBuffers(chL, chR, sr, startSampleOffset, m
       const wL = Math.random() * 2 - 1;
       const wR = Math.random() * 2 - 1;
 
-      // Blend non-linear shock turbulence with deep Brownian/Pink noise
       pink0L = 0.99 * pink0L + wL * 0.14;
       pink1L = 0.92 * pink1L + wL * 0.26;
       brownL = (brownL + wL * 0.10) * 0.988;
@@ -955,7 +1159,6 @@ function synthesizePhysicalThunderIntoBuffers(chL, chR, sr, startSampleOffset, m
       const highR = shockR - svfLowR - q * svfBandR;
       svfBandR += f * highR;
 
-      // Raised-cosine S-curve attack so rumbles never click
       let env = 1.0;
       if (i < seg.attackSamples) {
         env = 0.5 * (1.0 - Math.cos(Math.PI * (i / seg.attackSamples)));
@@ -964,10 +1167,7 @@ function synthesizePhysicalThunderIntoBuffers(chL, chR, sr, startSampleOffset, m
         envDecay *= decayRate;
       }
 
-      // Organic atmospheric pressure modulation
       const turb = 0.62 + 0.38 * Math.sin(i * 0.0072 + sIdx * 1.9) * Math.cos(i * 0.0019 + sIdx);
-
-      // Pitch-dropping sub-bass pressure wave (glides down from 88Hz -> 28Hz)
       const instBoomFreq = seg.boomEndHz + (seg.boomStartHz - seg.boomEndHz) * Math.exp(-prog * 4.2);
       boomPhase += (2 * Math.PI * instBoomFreq) / sr;
       const subBoom = Math.sin(boomPhase) * 0.34 * env * Math.exp(-prog * 2.1);
@@ -980,7 +1180,6 @@ function synthesizePhysicalThunderIntoBuffers(chL, chR, sr, startSampleOffset, m
     }
   });
 
-  // --- STAGE 3: 4-TAP STEREO HORIZON CANYON ECHOES & WARM SATURATION ---
   const tap1 = Math.floor(sr * 0.095);
   const tap2 = Math.floor(sr * 0.235);
   const tap3 = Math.floor(sr * 0.510);
@@ -1058,12 +1257,10 @@ function generateThunderStrikeWavBlob(mode = 'rolling') {
   return new Blob([buf], { type: 'audio/wav' });
 }
 
-// Multi-stroke realistic sheet-lightning flicker
 function triggerLightningFlash(intensity = 0.22, mode = 'rolling') {
   if (isDimmed || document.visibilityState !== 'visible') return;
   lightningFlashAlpha = intensity;
 
-  // Secondary return-stroke flickers in cloud layer
   if (mode === 'storm' || mode === 'rolling') {
     setTimeout(() => {
       if (!isDimmed && document.visibilityState === 'visible') {
@@ -1134,12 +1331,113 @@ function scheduleNextThunder() {
   }, nextDelay);
 }
 
-// --- MOBILE-ACCESSIBLE THUNDER CONTROL DOCK ---
+// =========================================================================
+// 8. NORMAL-SYSTEM C418 MUSIC DOCK & THUNDER DOCK
+// =========================================================================
+var c418VolDebounce = null;
 var thunderVolDebounce = null;
 
-function ensureThunderBarExists() {
-  if (!synthPanel || document.getElementById('thunderControlBar')) return;
+function ensureC418MusicBarExists() {
+  if (!synthPanel || document.getElementById('c418ControlBar')) return;
   const natureBarEl = synthPanel.querySelector('.nature-bar');
+  const bar = document.createElement('div');
+  bar.className = 'theme-bar';
+  bar.id = 'c418ControlBar';
+
+  const trackTitles = {
+    off: 'Rain Only',
+    lullaby: 'C418 - Subwoofer Lullaby',
+    sweden: 'C418 - Sweden',
+    wethands: 'C418 - Wet Hands'
+  };
+
+  bar.innerHTML = `
+    <div class="thunder-header-row">
+      <div class="thunder-title-badge">
+        <span>🎹 Minecraft C418 Music</span>
+        <span class="thunder-mode-sub" id="c418ModeDesc">(${trackTitles[currentC418Mode] || 'Subwoofer Lullaby'})</span>
+      </div>
+    </div>
+
+    <div class="thunder-grid-pills" id="c418PillsGroup">
+      <button type="button" class="thunder-pill-btn" data-c418="off">
+        <span class="t-icon">🔇</span><span>Off</span>
+      </button>
+      <button type="button" class="thunder-pill-btn" data-c418="lullaby">
+        <span class="t-icon">🟩</span><span>Lullaby</span>
+      </button>
+      <button type="button" class="thunder-pill-btn" data-c418="sweden">
+        <span class="t-icon">🏔️</span><span>Sweden</span>
+      </button>
+      <button type="button" class="thunder-pill-btn" data-c418="wethands">
+        <span class="t-icon">💧</span><span>Wet Hands</span>
+      </button>
+    </div>
+
+    <div class="thunder-vol-row ${currentC418Mode === 'off' ? 'hidden-row' : ''}" id="c418VolRow">
+      <span>🎵 Piano Mix Level</span>
+      <input type="range" id="c418VolSlider" min="10" max="100" step="5" value="${currentC418Vol}">
+      <span id="val-c418-vol" style="min-width:34px;text-align:right;font-weight:700;color:var(--status-active);">${currentC418Vol}%</span>
+    </div>
+  `;
+
+  if (natureBarEl && natureBarEl.parentNode) {
+    natureBarEl.parentNode.insertBefore(bar, natureBarEl.nextSibling);
+  } else {
+    synthPanel.appendChild(bar);
+  }
+
+  const descEl = document.getElementById('c418ModeDesc');
+  const volRowEl = document.getElementById('c418VolRow');
+  const cVolSlider = document.getElementById('c418VolSlider');
+  const cVolLabel = document.getElementById('val-c418-vol');
+
+  function updateC418UI() {
+    bar.querySelectorAll('[data-c418]').forEach(btn => {
+      const isSelected = btn.getAttribute('data-c418') === currentC418Mode;
+      btn.classList.toggle('active', isSelected);
+    });
+    if (descEl) {
+      descEl.textContent = `(${trackTitles[currentC418Mode] || 'Rain Only'})`;
+    }
+    if (volRowEl) {
+      volRowEl.classList.toggle('hidden-row', currentC418Mode === 'off');
+    }
+  }
+
+  bar.addEventListener('click', (e) => {
+    const modeBtn = e.target.closest('[data-c418]');
+    if (!modeBtn) return;
+    triggerHaptic([35]);
+    currentC418Mode = modeBtn.getAttribute('data-c418') || 'off';
+    try { localStorage.setItem(STORAGE_KEYS.C418_MODE, currentC418Mode); } catch (err) {}
+    updateC418UI();
+    if (typeof rebuildRainTrackNow === 'function') rebuildRainTrackNow(true);
+    if (currentC418Mode !== 'off' && !isPlaying && powerBtn) {
+      powerBtn.click();
+    }
+  });
+
+  if (cVolSlider) {
+    cVolSlider.addEventListener('input', () => {
+      currentC418Vol = Number(cVolSlider.value);
+      if (cVolLabel) cVolLabel.textContent = `${currentC418Vol}%`;
+      try { localStorage.setItem(STORAGE_KEYS.C418_VOL, String(currentC418Vol)); } catch (e) {}
+
+      clearTimeout(c418VolDebounce);
+      c418VolDebounce = setTimeout(() => {
+        if (typeof rebuildRainTrackNow === 'function') rebuildRainTrackNow(true);
+      }, 220);
+    });
+  }
+
+  updateC418UI();
+}
+
+function ensureThunderBarExists() {
+  ensureC418MusicBarExists();
+  if (!synthPanel || document.getElementById('thunderControlBar')) return;
+  const c418BarEl = document.getElementById('c418ControlBar') || synthPanel.querySelector('.nature-bar');
   const bar = document.createElement('div');
   bar.className = 'theme-bar';
   bar.id = 'thunderControlBar';
@@ -1180,12 +1478,12 @@ function ensureThunderBarExists() {
     <div class="thunder-vol-row ${currentThunderMode === 'off' ? 'hidden-row' : ''}" id="thunderVolRow">
       <span>🌩️ Thunder Intensity</span>
       <input type="range" id="thunderVolSlider" min="10" max="100" step="5" value="${currentThunderVol}">
-      <span id="val-thunder-vol" style="min-width:34px;text-align:right;font-weight:600;color:var(--text-main);">${currentThunderVol}%</span>
+      <span id="val-thunder-vol" style="min-width:34px;text-align:right;font-weight:700;color:var(--status-active);">${currentThunderVol}%</span>
     </div>
   `;
 
-  if (natureBarEl && natureBarEl.parentNode) {
-    natureBarEl.parentNode.insertBefore(bar, natureBarEl.nextSibling);
+  if (c418BarEl && c418BarEl.parentNode) {
+    c418BarEl.parentNode.insertBefore(bar, c418BarEl.nextSibling);
   } else {
     synthPanel.appendChild(bar);
   }
@@ -1242,7 +1540,6 @@ function ensureThunderBarExists() {
       if (tVolLabel) tVolLabel.textContent = `${currentThunderVol}%`;
       try { localStorage.setItem(STORAGE_KEYS.THUNDER_VOL, String(currentThunderVol)); } catch (e) {}
 
-      // Update live thunderPlayer volume immediately if currently rumbling
       if (thunderPlayer && !thunderPlayer.paused) {
         const baseRainVol = getTargetRainVolume();
         const modeToUse = currentThunderMode === 'off' ? 'rolling' : currentThunderMode;
@@ -1263,7 +1560,7 @@ function ensureThunderBarExists() {
   }
 }
 
-// --- 7. AUDIO OUTPUT SELECTOR (SINK ROUTING) ---
+// --- 9. AUDIO OUTPUT SELECTOR (SINK ROUTING) ---
 function ensureAudioOutputBarExists() {
   if (!synthPanel || document.getElementById('audioOutputBar')) return;
   const themeBar = synthPanel.querySelector('.theme-bar');
