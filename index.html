@@ -9,6 +9,315 @@
   <title>Gentle Night Rain - Multi-Alarm & Wake HUD</title>
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='0' fill='%23090c12'/><text x='50%' y='55%' dominant-baseline='middle' text-anchor='middle' font-size='60'>⛏️</text></svg>">
+  <link rel="stylesheet" href="style.css?v=8mc">
+</head>
+<body>
+  <!-- AMBIENT GIF WALLPAPER LAYER -->
+  <div id="bgGifLayer" class="bg-gif-layer" aria-hidden="true"></div>
+
+  <!-- RAIN VISUALIZER CANVAS -->
+  <canvas id="rainCanvas"></canvas>
+
+  <!-- NATIVE HARDWARE AUDIO PLAYERS (Lock-Screen Certified Off-Screen Anchors) -->
+  <audio id="rainPlayer" class="hardware-audio-anchor" loop playsinline webkit-playsinline x-webkit-airplay="allow" preload="auto"></audio>
+  <audio id="c418Player" class="hardware-audio-anchor" loop playsinline webkit-playsinline x-webkit-airplay="allow" preload="auto"></audio>
+  <audio id="alarmPlayer" class="hardware-audio-anchor" loop playsinline webkit-playsinline x-webkit-airplay="allow" preload="auto"></audio>
+  <audio id="thunderPlayer" class="hardware-audio-anchor" playsinline webkit-playsinline x-webkit-airplay="allow" preload="auto"></audio>
+
+  <!-- ASYMMETRICAL FULL-SCREEN ALARM OVERLAY (80% SNOOZE / 20% STOP) -->
+  <div id="fullscreenAlarmOverlay" class="fullscreen-alarm-overlay">
+    <div class="overlay-hud-pill">
+      <div id="overlayClockTime" class="overlay-hud-time">07:00</div>
+      <div id="overlaySwellText" class="overlay-hud-swell">✨ Chime: 1% | Rain: 99%</div>
+      <div class="overlay-swell-bar">
+        <div id="overlaySwellFill" class="overlay-swell-fill"></div>
+      </div>
+    </div>
+
+    <button id="giantSnoozeBtn" class="giant-zone-snooze">
+      <span class="giant-icon">💤</span>
+      <span class="giant-title">Snooze</span>
+      <span class="giant-sub">Tap anywhere here (+5 Minutes)</span>
+    </button>
+
+    <div class="deliberate-stop-bar">
+      <button id="giantStopBtn" class="stop-alarm-btn-compact">
+        <span>⏹ I Am Awake (Dismiss)</span>
+        <span class="stop-sub-hint">Targeted tap required to turn off completely</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- MAIN SYNTH PANEL -->
+  <div id="synthPanel" class="synth-panel">
+    <div class="header">
+      <div class="title-group">
+        <h1>🌙 Gentle Night Rain</h1>
+        <p>Continuous Spatial Rain, C418 Ambient & Wake Engine</p>
+      </div>
+      <button id="powerBtn" class="power-btn">▶ Start</button>
+    </div>
+
+    <!-- Theme Switcher Bar -->
+    <div class="theme-bar">
+      <span class="theme-label">🎨 HUD Theme</span>
+      <div class="theme-pills" id="themeSelector">
+        <button type="button" class="theme-pill active" data-theme="midnight" title="Minecraft Overworld Night">⛏️ MC Night</button>
+        <button type="button" class="theme-pill capri-pill" data-theme="capri" title="Capri - Cyberpunk Edgerunners S2">👾 Capri</button>
+        <button type="button" class="theme-pill" data-theme="oled" title="True OLED Red (Zero Blue Light)">🩸 OLED</button>
+        <button type="button" class="theme-pill" data-theme="canopy" title="Emerald Canopy">🌿 Forest</button>
+        <button type="button" class="theme-pill" data-theme="sand" title="Warm Amber Dusk">🏜️ Amber</button>
+      </div>
+    </div>
+
+    <!-- Clock -->
+    <div class="clock-card">
+      <div class="clock-time-group">
+        <span id="clockTime" class="clock-time">--:--</span>
+        <span id="clockSeconds" class="clock-seconds">--</span>
+      </div>
+      <div class="clock-meta">
+        <span id="clockDate" class="clock-date">Detecting date...</span>
+        <span id="clockZone" class="clock-zone">📍 Locating timezone...</span>
+      </div>
+    </div>
+
+    <!-- Multi-Alarm Manager -->
+    <div class="alarm-card">
+      <div class="alarm-add-row">
+        <div class="alarm-input-group">
+          <span class="alarm-label">🔔 New Alarm</span>
+          <input type="time" id="alarmTimeInput" value="07:00">
+          <button id="addAlarmBtn" class="add-alarm-btn">+ Add</button>
+        </div>
+        <div class="alarm-sound-row">
+          <select id="alarmSoundSelect">
+            <option value="bowls">🥣 Tibetan Bowls</option>
+            <option value="chimes" selected>✨ Golden Chimes</option>
+            <option value="harp">🌿 Dawn Harp</option>
+            <option value="gong">⛩️ Zen Gong</option>
+          </select>
+          <div class="test-btn-group">
+            <button id="testAlarmBtn" class="mini-btn" title="Test 60s Swell & Overlay">🎵 Swell</button>
+            <button id="testMaxVolBtn" class="mini-btn" title="Preview 100% Max Alarm Volume">🔊 Max Vol</button>
+          </div>
+        </div>
+      </div>
+      <div id="alarmsList" class="alarms-list"></div>
+    </div>
+
+    <!-- Locations -->
+    <span class="section-label">Acoustic Location</span>
+    <div class="locations-grid">
+      <button class="loc-btn selected" data-loc="night">🌙 Night</button>
+      <button class="loc-btn" data-loc="canopy">🌿 Canopy</button>
+      <button class="loc-btn" data-loc="window">🪟 Window</button>
+      <button class="loc-btn" data-loc="roof">🏠 Roof</button>
+    </div>
+
+    <!-- Dynamic Location-Specific Impact Surface Material -->
+    <div class="surface-section">
+      <div class="surface-header-row">
+        <span class="section-label" style="margin-bottom:0;">Impact Surface Material</span>
+        <span id="surfaceContextHint" class="surface-context-hint">Open Air (No Surface Impacts)</span>
+      </div>
+      <div class="surfaces-grid" id="surfacesGrid"></div>
+    </div>
+
+    <!-- Weather Bar -->
+    <div class="nature-bar">
+      <div class="nature-status">
+        <span class="label">Weather Scenario</span>
+        <span class="phase-indicator">
+          <span id="statusDot" class="status-dot"></span>
+          <span id="phaseLabel">Steady Atmosphere</span>
+        </span>
+      </div>
+      <button id="natureToggleBtn" class="nature-toggle-btn">🌱 Cycle: OFF</button>
+    </div>
+
+    <!-- 🎹 BUILT-IN MINECRAFT C418 AMBIENT MUSIC DOCK -->
+    <div id="c418ControlBar" class="c418-dock">
+      <div class="thunder-header-row">
+        <div class="thunder-title-badge">
+          <span>🎹 Minecraft C418 Ambient</span>
+          <span class="thunder-mode-sub" id="c418ModeDesc">(C418 - Sweden)</span>
+        </div>
+      </div>
+      <div class="thunder-grid-pills" id="c418PillsGroup">
+        <button type="button" class="thunder-pill-btn" data-c418="off">
+          <span class="t-icon">🔇</span><span>Off</span>
+        </button>
+        <button type="button" class="thunder-pill-btn" data-c418="lullaby">
+          <span class="t-icon">🟩</span><span>Lullaby</span>
+        </button>
+        <button type="button" class="thunder-pill-btn active" data-c418="sweden">
+          <span class="t-icon">🏔️</span><span>Sweden</span>
+        </button>
+        <button type="button" class="thunder-pill-btn" data-c418="wethands">
+          <span class="t-icon">💧</span><span>Wet Hands</span>
+        </button>
+      </div>
+      <div class="thunder-vol-row" id="c418VolRow">
+        <span>🎵 Piano Mix Level</span>
+        <input type="range" id="c418VolSlider" min="10" max="100" step="5" value="75">
+        <span id="val-c418-vol" style="min-width:34px;text-align:right;font-weight:700;color:var(--status-active);">75%</span>
+      </div>
+    </div>
+
+    <!-- ⛈️ BUILT-IN LIGHTNING & THUNDER DOCK -->
+    <div id="thunderControlBar" class="thunder-dock">
+      <div class="thunder-header-row">
+        <div class="thunder-title-badge">
+          <span>⛈️ Lightning & Thunder</span>
+          <span class="thunder-mode-sub" id="thunderModeDesc">(Silent Sky)</span>
+        </div>
+        <button type="button" class="thunder-strike-cta" id="manualThunderStrikeBtn" title="Trigger immediate lightning & thunderclap">
+          ⚡ Strike Now
+        </button>
+      </div>
+      <div class="thunder-grid-pills" id="thunderPillsGroup">
+        <button type="button" class="thunder-pill-btn active" data-thunder="off">
+          <span class="t-icon">🔇</span><span>Off</span>
+        </button>
+        <button type="button" class="thunder-pill-btn" data-thunder="distant">
+          <span class="t-icon">🕯️</span><span>Distant</span>
+        </button>
+        <button type="button" class="thunder-pill-btn" data-thunder="rolling">
+          <span class="t-icon">🌩️</span><span>Rolling</span>
+        </button>
+        <button type="button" class="thunder-pill-btn" data-thunder="storm">
+          <span class="t-icon">⛈️</span><span>Storm</span>
+        </button>
+      </div>
+      <div class="thunder-vol-row hidden-row" id="thunderVolRow">
+        <span>🌩️ Thunder Intensity</span>
+        <input type="range" id="thunderVolSlider" min="10" max="100" step="5" value="80">
+        <span id="val-thunder-vol" style="min-width:34px;text-align:right;font-weight:700;color:var(--status-active);">80%</span>
+      </div>
+    </div>
+
+    <!-- Sliders -->
+    <div class="control-group">
+      <div class="control-header">
+        <span>Master Volume</span>
+        <span id="val-master">90%</span>
+      </div>
+      <input type="range" id="masterVol" min="0" max="100" value="90">
+    </div>
+
+    <div class="control-group">
+      <div class="control-header">
+        <span>Continuous Rain Wash</span>
+        <span id="val-bed">75%</span>
+      </div>
+      <input type="range" id="bedVol" min="0" max="100" value="75">
+    </div>
+
+    <div class="control-group">
+      <div class="control-header">
+        <span>Surface Tone (Warm ↔ Crisp)</span>
+        <span id="val-tone">1150 Hz</span>
+      </div>
+      <input type="range" id="rainTone" min="350" max="3200" value="1150">
+    </div>
+
+    <div class="control-group" id="dropletControlGroup">
+      <div class="control-header">
+        <span>Surface Droplets & Patter</span>
+        <span id="val-foliage">75%</span>
+      </div>
+      <input type="range" id="foliageVol" min="0" max="100" value="75">
+    </div>
+
+    <div class="control-group">
+      <div class="control-header">
+        <span>Environmental Distance (Close ↔ Far)</span>
+        <span id="val-distance">55%</span>
+      </div>
+      <input type="range" id="distanceSlider" min="10" max="95" value="55">
+    </div>
+
+    <div class="control-group">
+      <div class="control-header">
+        <span>Distant Ground & Air Depth</span>
+        <span id="val-depth">40%</span>
+      </div>
+      <input type="range" id="depthVol" min="0" max="100" value="40">
+    </div>
+
+    <div class="bottom-bar">
+      <button type="button" id="openWallpaperBtn" class="action-btn">🖼️ BG GIF</button>
+      <button type="button" id="dimModeBtn" class="action-btn">🕶️ Dim: OFF</button>
+      <button type="button" id="wakeLockBtn" class="action-btn">🔋 Sleep: OK</button>
+      <button type="button" id="installAppBtn" class="action-btn" style="display:none; border-color:var(--alarm-gold); color:var(--alarm-gold);">📲 Install</button>
+    </div>
+  </div>
+
+  <!-- DISCORD-STYLE GIF WALLPAPER, LIVE SEARCH & FAVORITES MODAL -->
+  <div id="gifModal" class="gif-modal" aria-hidden="true">
+    <div class="gif-modal-backdrop" id="gifModalBackdrop"></div>
+    <div class="gif-modal-sheet">
+      <div class="gif-modal-header">
+        <div class="gif-modal-title">
+          <span>🖼️ Ambient GIF Wallpaper</span>
+          <span class="gif-modal-subtitle">Search online GIFs, pick a preset, upload a file, or paste a direct link</span>
+        </div>
+        <button type="button" class="gif-modal-close" id="closeGifModalBtn">✕</button>
+      </div>
+
+      <div class="gif-search-wrapper">
+        <span class="search-icon">🔍</span>
+        <input type="text" id="gifSearchInput" placeholder="Search GIFs (e.g. anime rain, cyberpunk, lofi, pixel)..." autocomplete="off" spellcheck="false">
+        <button type="button" id="clearGifSearchBtn" class="clear-search-btn" style="display:none;" title="Clear Search">✕</button>
+      </div>
+
+      <div class="gif-url-importer">
+        <input type="url" id="customGifInput" placeholder="Or paste direct GIF/WebP/Image URL..." autocomplete="off">
+        <button type="button" id="applyCustomGifBtn" class="pill-submit-btn">Apply</button>
+        <button type="button" id="favCustomGifBtn" class="pill-icon-btn" title="Save URL to Favorites">❤️</button>
+        <label for="localGifFileInput" class="pill-upload-btn" title="Upload local GIF/Image from device">📁</label>
+        <input type="file" id="localGifFileInput" accept="image/gif,image/webp,image/png,image/jpeg" style="display:none;">
+      </div>
+
+      <div class="gif-dimmer-bar">
+        <span class="dimmer-label">BG Opacity: <strong id="val-bg-opacity">45%</strong></span>
+        <input type="range" id="bgOpacitySlider" min="10" max="100" value="45" step="5">
+        <button type="button" id="clearBgBtn" class="pill-danger-btn">Clear BG</button>
+      </div>
+
+      <div class="gif-category-tabs" id="gifCategoryTabs">
+        <button type="button" class="cat-tab" data-cat="search" id="tabSearch" style="display:none;">🔍 Results</button>
+        <button type="button" class="cat-tab active" data-cat="favs">❤️ Favorites</button>
+        <button type="button" class="cat-tab" data-cat="trending">🔥 Trending Rain</button>
+        <button type="button" class="cat-tab" data-cat="rain">🌧️ Cozy Rain</button>
+        <button type="button" class="cat-tab" data-cat="cyber">👾 Cyberpunk</button>
+        <button type="button" class="cat-tab" data-cat="pixel">🕹️ Pixel Art</button>
+        <button type="button" class="cat-tab" data-cat="lofi">☕ Lo-Fi</button>
+      </div>
+
+      <div class="gif-grid" id="gifGrid"></div>
+    </div>
+  </div>
+
+  <!-- MODULAR SCRIPTS (Supports both audio-dsp/audio-dps & visuals-gif/visulise-gif spellings) -->
+  <script src="./audio-dps.js?v=8mc" onerror="var s=document.createElement('script');s.src='./audio-dsp.js?v=8mc';document.body.appendChild(s);"></script>
+  <script src="./alarms.js?v=8mc"></script>
+  <script src="./visulise-gif.js?v=8mc" onerror="var s=document.createElement('script');s.src='./visuals-gif.js?v=8mc';document.body.appendChild(s);"></script>
+  <script src="./app.js?v=8mc"></script>
+</body>
+</html>
+<!DOCTYPE html>
+<html lang="en" data-theme="midnight">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="theme-color" id="metaThemeColor" content="#090c12">
+  <title>Gentle Night Rain - Multi-Alarm & Wake HUD</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="apple-touch-icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='0' fill='%23090c12'/><text x='50%' y='55%' dominant-baseline='middle' text-anchor='middle' font-size='60'>⛏️</text></svg>">
   <link rel="stylesheet" href="style.css?v=7mc">
 </head>
 <body>
