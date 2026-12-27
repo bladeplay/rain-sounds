@@ -1,5 +1,5 @@
 // =========================================================================
-// 1. AUDIO-DPS.JS - SHARED STATE, RAIN WAV, REAL C418 HARDWARE AUDIO & THUNDER
+// 1. AUDIO-DPS.JS - SHARED STATE, RAIN WAV, ORIGINAL C418 LOCAL STRINGS & THUNDER
 // =========================================================================
 
 // Clear any stale Service Worker caches so updates apply immediately
@@ -51,7 +51,7 @@ if (!thunderPlayer) {
 applyLockScreenSafeAudioStyles(thunderPlayer);
 thunderPlayer.loop = false;
 
-// Dedicated hardware player for the actual original C418 studio recordings
+// Create a dedicated native player to decode PWA-cached C418 studio MP3s perfectly
 var c418Player = document.getElementById('c418Player');
 if (!c418Player) {
   c418Player = document.createElement('audio');
@@ -61,7 +61,7 @@ if (!c418Player) {
 }
 applyLockScreenSafeAudioStyles(c418Player);
 
-// --- 2. GLOBAL SHARED STATE & CONSTANTS ---
+// --- 2. GLOBAL SHARED STATE & CONSTANTS (DECLARED ONCE) ---
 var currentRainBlob = null;
 var currentRainBlobUrl = null;
 var previousRainBlobUrl = null;
@@ -93,10 +93,9 @@ function canUseSetSinkId(audioEl) {
 
 var isAudioUnlocked = false;
 var pendingHiddenRebuild = false;
-
 var SAMPLE_RATE = 24000;
-var BLOCK_SECONDS = 20.0;
-var CHAIN_BLOCKS = 6; // 2 minutes continuous rain loop
+var BLOCK_SECONDS = 24.0;
+var CHAIN_BLOCKS = 5;
 
 var STORAGE_KEYS = {
   ALARMS: 'gnr_alarms_v1',
@@ -115,7 +114,7 @@ var STORAGE_KEYS = {
 var currentThunderMode = 'off';
 var currentThunderVol = 80;
 var currentC418Mode = 'sweden';
-var currentC418Vol = 70;
+var currentC418Vol = 65;        
 var thunderAutoTimer = null;
 var lightningFlashAlpha = 0;
 var selectedAudioSinkId = 'default';
@@ -124,14 +123,13 @@ try {
   currentThunderMode = localStorage.getItem(STORAGE_KEYS.THUNDER) || 'off';
   const savedTVol = Number(localStorage.getItem(STORAGE_KEYS.THUNDER_VOL));
   if (!isNaN(savedTVol) && savedTVol >= 10 && savedTVol <= 100) currentThunderVol = savedTVol;
-
   currentC418Mode = localStorage.getItem(STORAGE_KEYS.C418_MODE) || 'sweden';
   const savedCVol = Number(localStorage.getItem(STORAGE_KEYS.C418_VOL));
   if (!isNaN(savedCVol) && savedCVol >= 10 && savedCVol <= 100) currentC418Vol = savedCVol;
-
   selectedAudioSinkId = localStorage.getItem(STORAGE_KEYS.SINK_ID) || 'default';
 } catch (e) {}
 
+// Shared Playback State
 var isPlaying = false;
 var isDimmed = false;
 var currentLocation = 'night';
@@ -148,14 +146,6 @@ var isMaxVolPreview = false;
 
 var powerBtn = document.getElementById('powerBtn');
 var synthPanel = document.getElementById('synthPanel');
-var natureToggleBtn = document.getElementById('natureToggleBtn');
-var statusDot = document.getElementById('statusDot');
-var phaseLabel = document.getElementById('phaseLabel');
-var dimModeBtn = document.getElementById('dimModeBtn');
-var surfacesGridEl = document.getElementById('surfacesGrid');
-var surfaceContextHintEl = document.getElementById('surfaceContextHint');
-var dropletControlGroupEl = document.getElementById('dropletControlGroup');
-
 var masterSlider = document.getElementById('masterVol');
 var bedSlider = document.getElementById('bedVol');
 var toneSlider = document.getElementById('rainTone');
@@ -163,148 +153,23 @@ var foliageSlider = document.getElementById('foliageVol');
 var distanceSlider = document.getElementById('distanceSlider');
 var depthSlider = document.getElementById('depthVol');
 
-function triggerHaptic(pattern = [60]) {
-  if ('vibrate' in navigator) {
-    try { navigator.vibrate(pattern); } catch (e) {}
-  }
-}
-
-// --- UI STYLES ---
-function injectMobileAccessibleBarStyles() {
-  if (document.getElementById('gnrMobileAccessibleStyles')) return;
-  const style = document.createElement('style');
-  style.id = 'gnrMobileAccessibleStyles';
-  style.textContent = `
-    #thunderControlBar,
-    #c418ControlBar {
-      grid-column: 1 / -1 !important;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-      padding: 10px 12px;
-      border-radius: var(--card-radius);
-      background: var(--card-bg);
-      border: 1px solid var(--border);
-      margin-bottom: 10px;
-    }
-    .thunder-header-row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      width: 100%;
-    }
-    .thunder-title-badge {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      font-size: 0.74rem;
-      font-weight: 700;
-      color: var(--text-main);
-    }
-    .thunder-mode-sub {
-      font-size: 0.64rem;
-      color: var(--accent);
-      font-weight: 600;
-      opacity: 0.95;
-    }
-    .thunder-strike-cta {
-      min-height: 36px;
-      padding: 6px 14px !important;
-      border-radius: var(--btn-radius) !important;
-      font-size: 0.72rem !important;
-      font-weight: 700 !important;
-      background: var(--accent-soft) !important;
-      border: 1px solid var(--accent) !important;
-      color: var(--text-main) !important;
-      display: inline-flex;
-      align-items: center;
-      gap: 5px;
-      cursor: pointer;
-      touch-action: manipulation;
-      transition: transform 0.12s ease, background 0.2s ease;
-    }
-    .thunder-strike-cta:active {
-      transform: scale(0.95);
-    }
-    .thunder-grid-pills {
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: 6px;
-      width: 100%;
-    }
-    .thunder-pill-btn {
-      min-height: 42px;
-      padding: 6px 4px;
-      border-radius: var(--btn-radius);
-      border: 1px solid var(--border);
-      background: rgba(255, 255, 255, 0.04);
-      color: var(--text-muted);
-      font-size: 0.70rem;
-      font-weight: 600;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      gap: 2px;
-      cursor: pointer;
-      touch-action: manipulation;
-      transition: all 0.18s ease;
-      user-select: none;
-    }
-    .thunder-pill-btn .t-icon {
-      font-size: 0.92rem;
-      line-height: 1;
-    }
-    .thunder-pill-btn.active {
-      border-color: var(--accent);
-      background: var(--accent-soft);
-      color: var(--text-main);
-      font-weight: 700;
-      box-shadow: 0 0 12px var(--accent-glow);
-    }
-    .thunder-vol-row {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      width: 100%;
-      padding-top: 4px;
-      border-top: 1px solid rgba(255, 255, 255, 0.06);
-      font-size: 0.68rem;
-      color: var(--text-muted);
-    }
-    .thunder-vol-row.hidden-row {
-      display: none;
-    }
-    .thunder-vol-row input[type="range"] {
-      flex: 1;
-      height: 20px;
-      cursor: pointer;
-    }
-  `;
-  document.head.appendChild(style);
-}
-injectMobileAccessibleBarStyles();
-
 // =========================================================================
-// 3. ACTUAL C418 ORIGINAL AUDIO PIPELINE (100% GENUINE MINECRAFT TRACKS)
+// 3. ACTUAL C418 AUDIO PIPELINE (100% GENUINE MINECRAFT TRACKS)
 // =========================================================================
 
-// Direct audio streams of Daniel Rosenfeld's original recordings
-// Tip: To support offline PWA use, download these mp3s into your root directory and change paths to './sweden.mp3', etc.
+// Relative paths configured to load your uploaded GitHub repository files instantly
 var C418_AUDIO_SOURCES = {
   sweden:   './sweden.mp3',
   lullaby:  './lullaby.mp3',
   wethands: './wethands.mp3'
 };
 
-
 function getTargetC418Volume() {
   const activeMode = window.currentC418Mode || currentC418Mode;
   if (!activeMode || activeMode === 'off') return 0.0;
   const baseRainVol = getTargetRainVolume();
   const mixNorm = Math.max(0.05, Math.min(1.0, (window.currentC418Vol || currentC418Vol) / 100));
-  return Math.min(1.0, Math.max(0.01, baseRainVol * mixNorm * 0.92));
+  return Math.min(1.0, Math.max(0.01, baseRainVol * mixNorm * 0.90));
 }
 
 async function syncC418PlayerState() {
@@ -336,17 +201,26 @@ async function syncC418PlayerState() {
   }
 }
 
-c418Player.addEventListener('ended', () => {
-  if (isPlaying && currentC418Mode !== 'off') {
-    c418Player.currentTime = 0;
-    const p = c418Player.play();
-    if (p !== undefined) p.catch(() => {});
+// Automatically sync C418 player whenever rainPlayer changes state
+rainPlayer.addEventListener('play', syncC418PlayerState);
+rainPlayer.addEventListener('playing', syncC418PlayerState);
+rainPlayer.addEventListener('volumechange', () => {
+  if (c418Player && !c418Player.paused) {
+    c418Player.volume = getTargetC418Volume();
+  }
+});
+rainPlayer.addEventListener('pause', () => {
+  if (!isPlaying && c418Player && !c418Player.paused) {
+    c418Player.pause();
   }
 });
 
-// =========================================================================
-// 4. CLEAN PROCEDURAL RAIN WAV GENERATOR
-// =========================================================================
+// Dummy function to keep main loop generator from breaking on old references
+function synthesizeC418AmbientIntoBuffers() {
+  return; 
+}
+
+// --- 4. LOCATION-ACCURATE Rain WAV GENERATOR ---
 function generateSeamlessRainWavBlob(params) {
   const sr = SAMPLE_RATE;
   const numSamples = Math.floor(sr * BLOCK_SECONDS);
@@ -371,17 +245,13 @@ function generateSeamlessRainWavBlob(params) {
   let subDepthMult = 1.0, stereoCrossMix = 0.0, breezeDepth = 0.08, breezeSpeed = 1;
 
   if (locKey === 'night') {
-    washLowpassMult = 1.25; washGainMult = 1.15; chamberFreq = 320; chamberGainMult = 0.05;
-    subDepthMult = 1.35; stereoCrossMix = 0.0; breezeDepth = 0.14; breezeSpeed = 1;
+    washLowpassMult = 1.25; washGainMult = 1.15; chamberFreq = 320; chamberGainMult = 0.05; subDepthMult = 1.35;
   } else if (locKey === 'canopy') {
-    washLowpassMult = 1.35; washGainMult = 0.82; chamberFreq = 680; chamberGainMult = 0.09;
-    subDepthMult = 0.85; stereoCrossMix = 0.08; breezeDepth = 0.24; breezeSpeed = 3;
+    washLowpassMult = 1.35; washGainMult = 0.82; chamberFreq = 680; chamberGainMult = 0.09; subDepthMult = 0.85; stereoCrossMix = 0.08;
   } else if (locKey === 'window') {
-    washLowpassMult = 0.52; washGainMult = 0.58; chamberFreq = 360; chamberGainMult = 0.16;
-    subDepthMult = 0.95; stereoCrossMix = 0.28; breezeDepth = 0.05; breezeSpeed = 1;
+    washLowpassMult = 0.52; washGainMult = 0.58; chamberFreq = 360; chamberGainMult = 0.16; subDepthMult = 0.95; stereoCrossMix = 0.28;
   } else if (locKey === 'roof') {
-    washLowpassMult = 0.68; washGainMult = 0.72; chamberFreq = 195; chamberGainMult = 0.26;
-    subDepthMult = 1.45; stereoCrossMix = 0.22; breezeDepth = 0.09; breezeSpeed = 2;
+    washLowpassMult = 0.68; washGainMult = 0.72; chamberFreq = 195; chamberGainMult = 0.26; subDepthMult = 1.45; stereoCrossMix = 0.22;
   }
 
   let b0L = 0, b1L = 0, b2L = 0, b3L = 0, b4L = 0, b5L = 0, b6L = 0;
@@ -409,26 +279,14 @@ function generateSeamlessRainWavBlob(params) {
     const modL = 1.0 + breezeDepth * Math.sin(i * breathOmega1) + (breezeDepth * 0.5) * Math.cos(i * breathOmega2);
     const modR = 1.0 + breezeDepth * Math.cos(i * breathOmega1) + (breezeDepth * 0.5) * Math.sin(i * breathOmega2);
 
-    b0L = 0.99886 * b0L + wL * 0.0555179; b1L = 0.99332 * b1L + wL * 0.0750759;
-    b2L = 0.96900 * b2L + wL * 0.1538520; b3L = 0.86650 * b3L + wL * 0.3104856;
-    b4L = 0.55000 * b4L + wL * 0.5329522; b5L = -0.7616 * b5L - wL * 0.0168980;
-    const pinkL = (b0L + b1L + b2L + b3L + b4L + b5L + b6L + wL * 0.5362) * 0.38;
-    b6L = wL * 0.115926;
-
-    hpL += hpAlpha * (pinkL - hpL); lp1L += toneAlpha * ((pinkL - hpL) - lp1L);
-    lp2L += toneAlpha * (lp1L - lp2L); midBodyL += bodyAlpha * (pinkL - midBodyL);
-    subLpL += depthAlpha * (midBodyL - subLpL);
+    b0L = 0.99886 * b0L + wL * 0.0555179; b1L = 0.99332 * b1L + wL * 0.0750759; b2L = 0.96900 * b2L + wL * 0.1538520; b3L = 0.86650 * b3L + wL * 0.3104856; b4L = 0.55000 * b4L + wL * 0.5329522; b5L = -0.7616 * b5L - wL * 0.0168980;
+    const pinkL = (b0L + b1L + b2L + b3L + b4L + b5L + b6L + wL * 0.5362) * 0.38; b6L = wL * 0.115926;
+    hpL += hpAlpha * (pinkL - hpL); lp1L += toneAlpha * ((pinkL - hpL) - lp1L); lp2L += toneAlpha * (lp1L - lp2L); midBodyL += bodyAlpha * (pinkL - midBodyL); subLpL += depthAlpha * (midBodyL - subLpL);
     const rawL = ((lp2L * washGain) + ((midBodyL - subLpL) * bodyGain)) * modL + (subLpL * subDepthGain);
 
-    b0R = 0.99886 * b0R + wR * 0.0555179; b1R = 0.99332 * b1R + wR * 0.0750759;
-    b2R = 0.96900 * b2R + wR * 0.1538520; b3R = 0.86650 * b3R + wR * 0.3104856;
-    b4R = 0.55000 * b4R + wR * 0.5329522; b5R = -0.7616 * b5R - wR * 0.0168980;
-    const pinkR = (b0R + b1R + b2R + b3R + b4R + b5R + b6R + wR * 0.5362) * 0.38;
-    b6R = wR * 0.115926;
-
-    hpR += hpAlpha * (pinkR - hpR); lp1R += toneAlpha * ((pinkR - hpR) - lp1R);
-    lp2R += toneAlpha * (lp1R - lp2R); midBodyR += bodyAlpha * (pinkR - midBodyR);
-    subLpR += depthAlpha * (midBodyR - subLpR);
+    b0R = 0.99886 * b0R + wR * 0.0555179; b1R = 0.99332 * b1R + wR * 0.0750759; b2R = 0.96900 * b2R + wR * 0.1538520; b3R = 0.86650 * b3R + wR * 0.3104856; b4R = 0.55000 * b4R + wR * 0.5329522; b5R = -0.7616 * b5R - wR * 0.0168980;
+    const pinkR = (b0R + b1R + b2R + b3R + b4R + b5R + b6R + wR * 0.5362) * 0.38; b6R = wR * 0.115926;
+    hpR += hpAlpha * (pinkR - hpR); lp1R += toneAlpha * ((pinkR - hpR) - lp1R); lp2R += toneAlpha * (lp1R - lp2R); midBodyR += bodyAlpha * (pinkR - midBodyR); subLpR += depthAlpha * (midBodyR - subLpR);
     const rawR = ((lp2R * washGain) + ((midBodyR - subLpR) * bodyGain)) * modR + (subLpR * subDepthGain);
 
     const sampleL = rawL * (1 - stereoCrossMix) + rawR * stereoCrossMix;
@@ -493,8 +351,7 @@ function generateSeamlessRainWavBlob(params) {
       for (let j = 0; j < len; j++) {
         const idx = (startIdx + j) % numSamples;
         const prog = j / len;
-        const win = Math.sin(prog * Math.PI) * envDecay;
-        envDecay *= decayStep;
+        const win = Math.sin(prog * Math.PI) * envDecay; envDecay *= decayStep;
         const currFreq = startFreq + (endFreq - startFreq) * prog;
         phase += (2 * Math.PI * currFreq) / sr;
         const s = Math.sin(phase) * amp * win;
@@ -516,6 +373,7 @@ function generateSeamlessRainWavBlob(params) {
     });
   }
 
+  // --- LOCATION-SPECIFIC 3D SPATIAL REVERB ---
   let verbMix = 0.16, d1Sec = 0.033, d2Sec = 0.071, revAlpha = 0.25;
   const delay1 = Math.floor(sr * d1Sec);
   const delay2 = Math.floor(sr * d2Sec);
@@ -532,21 +390,18 @@ function generateSeamlessRainWavBlob(params) {
     chR[i] += revLpR * verbMix;
   }
 
-  // Embedded Thunder
+  // Embedded thunder
   if (thunderMode !== 'off' && typeof synthesizePhysicalThunderIntoBuffers === 'function') {
     const eventsToBake = thunderMode === 'storm' ? 2 : 1;
     const thunderUserGain = (currentThunderVol / 100);
     for (let ev = 0; ev < eventsToBake; ev++) {
       const eventOffsetSec = (ev === 0 ? 3.8 : 14.2) + (Math.random() * 1.4);
       const startSampleOffset = Math.floor(eventOffsetSec * sr);
-      synthesizePhysicalThunderIntoBuffers(
-        chL, chR, sr, startSampleOffset,
-        thunderMode, distNorm, depthNorm * 0.75 * thunderUserGain, true
-      );
+      synthesizePhysicalThunderIntoBuffers(chL, chR, sr, startSampleOffset, thunderMode, distNorm, depthNorm * 0.75 * thunderUserGain, true);
     }
   }
 
-  // WAV Encoding
+  // WAV Header Builder
   const numChannels = 2, blockAlign = 4;
   const singleChunkByteSize = numSamples * blockAlign;
   const totalDataByteSize = singleChunkByteSize * CHAIN_BLOCKS;
@@ -555,18 +410,14 @@ function generateSeamlessRainWavBlob(params) {
   function writeStr(offset, str) {
     for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i));
   }
-  writeStr(0, 'RIFF'); view.setUint32(4, 36 + totalDataByteSize, true);
-  writeStr(8, 'WAVE'); writeStr(12, 'fmt ');
-  view.setUint32(16, 16, true); view.setUint16(20, 1, true);
-  view.setUint16(22, numChannels, true); view.setUint32(24, sr, true);
-  view.setUint32(28, sr * blockAlign, true); view.setUint16(32, blockAlign, true);
-  view.setUint16(34, 16, true); writeStr(36, 'data');
-  view.setUint32(40, totalDataByteSize, true);
+  writeStr(0, 'RIFF'); view.setUint32(4, 36 + totalDataByteSize, true); writeStr(8, 'WAVE'); writeStr(12, 'fmt ');
+  view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, numChannels, true);
+  view.setUint32(24, sr, true); view.setUint32(28, sr * blockAlign, true); view.setUint16(32, blockAlign, true);
+  view.setUint16(34, 16, true); writeStr(36, 'data'); view.setUint32(40, totalDataByteSize, true);
 
   const pcmBuffer = new ArrayBuffer(singleChunkByteSize);
   const pcmView = new DataView(pcmBuffer);
-  let offset = 0;
-  const warmGain = 1.58;
+  let offset = 0; const warmGain = 1.58;
   for (let i = 0; i < numSamples; i++) {
     const sL = Math.tanh(chL[i] * warmGain) * 0.95;
     const sR = Math.tanh(chR[i] * warmGain) * 0.95;
@@ -574,8 +425,7 @@ function generateSeamlessRainWavBlob(params) {
     pcmView.setInt16(offset, sR < 0 ? sR * 0x8000 : sR * 0x7FFF, true); offset += 2;
   }
 
-  const pcmBlob = new Blob([pcmBuffer]);
-  const parts = [headerBuffer];
+  const pcmBlob = new Blob([pcmBuffer]); const parts = [headerBuffer];
   for (let r = 0; r < CHAIN_BLOCKS; r++) parts.push(pcmBlob);
   return new Blob(parts, { type: 'audio/wav' });
 }
@@ -607,16 +457,13 @@ function ensureRainPlaying() {
   syncC418PlayerState();
 }
 
-rainPlayer.addEventListener('play', () => { syncC418PlayerState(); });
 rainPlayer.addEventListener('pause', () => {
   if (!isPlaying && c418Player && !c418Player.paused) c418Player.pause();
   if (isPlaying && !isSwappingRainSource && !isTransitioningWakeLock && document.visibilityState === 'visible') {
     setTimeout(ensureRainPlaying, 80);
   }
 });
-rainPlayer.addEventListener('volumechange', () => {
-  if (c418Player && !c418Player.paused) c418Player.volume = getTargetC418Volume();
-});
+
 rainPlayer.addEventListener('ended', () => {
   if (isPlaying) {
     rainPlayer.currentTime = 0;
@@ -624,6 +471,7 @@ rainPlayer.addEventListener('ended', () => {
     if (p !== undefined) p.catch(() => {});
   }
 });
+
 rainPlayer.addEventListener('stalled', () => { if (isPlaying) setTimeout(ensureRainPlaying, 50); });
 rainPlayer.addEventListener('waiting', () => { if (isPlaying) setTimeout(ensureRainPlaying, 75); });
 rainPlayer.addEventListener('error', () => {
@@ -641,6 +489,7 @@ rainPlayer.addEventListener('playing', () => {
   syncC418PlayerState();
   if (typeof setupMediaSession === 'function') setupMediaSession();
 });
+
 rainPlayer.addEventListener('timeupdate', () => {
   if (typeof updateClockAndCheckAlarms === 'function') updateClockAndCheckAlarms();
 });
@@ -671,7 +520,8 @@ function synthesizePhysicalThunderIntoBuffers(chL, chR, sr, startSampleOffset, m
     for (let i = 0; i < nWaveLen && (nWaveOffset + i) < durSamples; i++) {
       const u = (i - tau * 1.35) / tau;
       const bipolarN = -u * Math.exp(-0.5 * u * u);
-      tearLp += 0.38 * ((Math.random() * 2 - 1) - tearLp);
+      const white = Math.random() * 2 - 1;
+      tearLp += 0.38 * (white - tearLp);
       const env = Math.exp(-i / (nWaveLen * 0.42));
       const impulse = (bipolarN * 0.75 + tearLp * 0.65 * env) * snapIntensity * 1.35;
       tL[nWaveOffset + i] += impulse * strikeGainL;
@@ -681,8 +531,6 @@ function synthesizePhysicalThunderIntoBuffers(chL, chR, sr, startSampleOffset, m
 
   const numSegments = mode === 'storm' ? 20 : 14;
   let cursorSec = mode === 'storm' ? 0.05 : 0.18;
-  let brownL = 0, brownR = 0, svfLowL = 0, svfBandL = 0, svfLowR = 0, svfBandR = 0;
-
   for (let s = 0; s < numSegments; s++) {
     const normIdx = s / numSegments;
     const startCutoff = mode === 'storm' ? (1950 * Math.pow(0.18, normIdx) + 58) : (780 * Math.pow(0.24, normIdx) + 50);
@@ -700,8 +548,7 @@ function synthesizePhysicalThunderIntoBuffers(chL, chR, sr, startSampleOffset, m
     let envDecay = 1.0, boomPhase = 0;
 
     for (let i = 0; i < segSamples; i++) {
-      const idx = segStart + i;
-      if (idx >= durSamples) break;
+      const idx = segStart + i; if (idx >= durSamples) break;
       const prog = i / segSamples;
       const currCutoff = fEnd + (fStart - fEnd) * Math.pow(1.0 - prog, 1.9);
       const f = Math.min(0.62, 2 * Math.sin((Math.PI * currCutoff) / sr));
@@ -747,13 +594,10 @@ function generateThunderStrikeWavBlob(mode = 'rolling') {
   const buf = new ArrayBuffer(44 + dataSize);
   const view = new DataView(buf);
   const writeStr = (o, s) => { for (let i = 0; i < s.length; i++) view.setUint8(o + i, s.charCodeAt(i)); };
-  writeStr(0, 'RIFF'); view.setUint32(4, 36 + dataSize, true);
-  writeStr(8, 'WAVE'); writeStr(12, 'fmt ');
-  view.setUint32(16, 16, true); view.setUint16(20, 1, true);
-  view.setUint16(22, 2, true); view.setUint32(24, sr, true);
-  view.setUint32(28, sr * 4, true); view.setUint16(32, 4, true);
-  view.setUint16(34, 16, true); writeStr(36, 'data');
-  view.setUint32(40, dataSize, true);
+  writeStr(0, 'RIFF'); view.setUint32(4, 36 + dataSize, true); writeStr(8, 'WAVE'); writeStr(12, 'fmt ');
+  view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 2, true);
+  view.setUint32(24, sr, true); view.setUint32(28, sr * 4, true); view.setUint16(32, 4, true);
+  view.setUint16(34, 16, true); writeStr(36, 'data'); view.setUint32(40, dataSize, true);
 
   let offset = 44;
   for (let i = 0; i < numSamples; i++) {
