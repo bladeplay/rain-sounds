@@ -5,23 +5,23 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="theme-color" id="metaThemeColor" content="#070a12">
+  <meta name="theme-color" id="metaThemeColor" content="#090c12">
   <title>Gentle Night Rain - Multi-Alarm & Wake HUD</title>
   <link rel="manifest" href="manifest.json">
-  <link rel="apple-touch-icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%23070a12'/><text x='50%' y='55%' dominant-baseline='middle' text-anchor='middle' font-size='60'>🌙</text></svg>">
-  <link rel="stylesheet" href="style.css">
+  <link rel="apple-touch-icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='0' fill='%23090c12'/><text x='50%' y='55%' dominant-baseline='middle' text-anchor='middle' font-size='60'>⛏️</text></svg>">
+  <link rel="stylesheet" href="style.css?v=7mc">
 </head>
 <body>
-
   <!-- AMBIENT GIF WALLPAPER LAYER (Seated behind Canvas & HUD) -->
   <div id="bgGifLayer" class="bg-gif-layer" aria-hidden="true"></div>
 
   <!-- RAIN VISUALIZER CANVAS -->
   <canvas id="rainCanvas"></canvas>
 
-  <!-- NATIVE HARDWARE AUDIO PLAYERS (Lock-Screen Safe) -->
-  <audio id="rainPlayer" loop playsinline preload="auto" style="display:none;"></audio>
-  <audio id="alarmPlayer" loop playsinline preload="auto" style="display:none;"></audio>
+  <!-- NATIVE HARDWARE AUDIO PLAYERS (Lock-Screen Certified Off-Screen Anchors) -->
+  <audio id="rainPlayer" class="hardware-audio-anchor" loop playsinline webkit-playsinline x-webkit-airplay="allow" preload="auto"></audio>
+  <audio id="alarmPlayer" class="hardware-audio-anchor" loop playsinline webkit-playsinline x-webkit-airplay="allow" preload="auto"></audio>
+  <audio id="thunderPlayer" class="hardware-audio-anchor" playsinline webkit-playsinline x-webkit-airplay="allow" preload="auto"></audio>
 
   <!-- ASYMMETRICAL FULL-SCREEN ALARM OVERLAY (80% SNOOZE / 20% STOP) -->
   <div id="fullscreenAlarmOverlay" class="fullscreen-alarm-overlay">
@@ -54,7 +54,7 @@
     <div class="header">
       <div class="title-group">
         <h1>🌙 Gentle Night Rain</h1>
-        <p>Continuous Spatial Rain, Multi-Alarm & Wake Engine</p>
+        <p>Continuous Spatial Rain, C418 Ambient & Wake Engine</p>
       </div>
       <button id="powerBtn" class="power-btn">▶ Start</button>
     </div>
@@ -63,7 +63,7 @@
     <div class="theme-bar">
       <span class="theme-label">🎨 HUD Theme</span>
       <div class="theme-pills" id="themeSelector">
-        <button type="button" class="theme-pill active" data-theme="midnight" title="Midnight Slate">🌙 Night</button>
+        <button type="button" class="theme-pill active" data-theme="midnight" title="Minecraft Overworld Night">⛏️ MC Night</button>
         <button type="button" class="theme-pill capri-pill" data-theme="capri" title="Capri - Cyberpunk Edgerunners S2">👾 Capri</button>
         <button type="button" class="theme-pill" data-theme="oled" title="True OLED Red (Zero Blue Light)">🩸 OLED</button>
         <button type="button" class="theme-pill" data-theme="canopy" title="Emerald Canopy">🌿 Forest</button>
@@ -135,6 +135,67 @@
         </span>
       </div>
       <button id="natureToggleBtn" class="nature-toggle-btn">🌱 Cycle: OFF</button>
+    </div>
+
+    <!-- 🎹 BUILT-IN MINECRAFT C418 AMBIENT MUSIC DOCK (PLAYS ALONGSIDE RAIN) -->
+    <div id="c418ControlBar" class="c418-dock">
+      <div class="thunder-header-row">
+        <div class="thunder-title-badge">
+          <span>🎹 Minecraft C418 Ambient</span>
+          <span class="thunder-mode-sub" id="c418ModeDesc">(C418 - Subwoofer Lullaby)</span>
+        </div>
+      </div>
+      <div class="thunder-grid-pills" id="c418PillsGroup">
+        <button type="button" class="thunder-pill-btn" data-c418="off">
+          <span class="t-icon">🔇</span><span>Off</span>
+        </button>
+        <button type="button" class="thunder-pill-btn active" data-c418="lullaby">
+          <span class="t-icon">🟩</span><span>Lullaby</span>
+        </button>
+        <button type="button" class="thunder-pill-btn" data-c418="sweden">
+          <span class="t-icon">🏔️</span><span>Sweden</span>
+        </button>
+        <button type="button" class="thunder-pill-btn" data-c418="wethands">
+          <span class="t-icon">💧</span><span>Wet Hands</span>
+        </button>
+      </div>
+      <div class="thunder-vol-row" id="c418VolRow">
+        <span>🎵 Piano Mix Level</span>
+        <input type="range" id="c418VolSlider" min="10" max="100" step="5" value="65">
+        <span id="val-c418-vol" style="min-width:34px;text-align:right;font-weight:700;color:var(--status-active);">65%</span>
+      </div>
+    </div>
+
+    <!-- ⛈️ BUILT-IN LIGHTNING & THUNDER DOCK -->
+    <div id="thunderControlBar" class="thunder-dock">
+      <div class="thunder-header-row">
+        <div class="thunder-title-badge">
+          <span>⛈️ Lightning & Thunder</span>
+          <span class="thunder-mode-sub" id="thunderModeDesc">(Silent Sky)</span>
+        </div>
+        <button type="button" class="thunder-strike-cta" id="manualThunderStrikeBtn" title="Trigger immediate lightning & thunderclap">
+          ⚡ Strike Now
+        </button>
+      </div>
+      <div class="thunder-grid-pills" id="thunderPillsGroup">
+        <button type="button" class="thunder-pill-btn active" data-thunder="off">
+          <span class="t-icon">🔇</span><span>Off</span>
+        </button>
+        <button type="button" class="thunder-pill-btn" data-thunder="distant">
+          <span class="t-icon">🕯️</span><span>Distant</span>
+        </button>
+        <button type="button" class="thunder-pill-btn" data-thunder="rolling">
+          <span class="t-icon">🌩️</span><span>Rolling</span>
+        </button>
+        <button type="button" class="thunder-pill-btn" data-thunder="storm">
+          <span class="t-icon">⛈️</span><span>Storm</span>
+        </button>
+      </div>
+      <div class="thunder-vol-row hidden-row" id="thunderVolRow">
+        <span>🌩️ Thunder Intensity</span>
+        <input type="range" id="thunderVolSlider" min="10" max="100" step="5" value="80">
+        <span id="val-thunder-vol" style="min-width:34px;text-align:right;font-weight:700;color:var(--status-active);">80%</span>
+      </div>
     </div>
 
     <!-- Sliders -->
@@ -251,12 +312,144 @@
     </div>
   </div>
 
-  <!-- Place at the bottom of <body> in index.html -->
-  <script src="./audio-dsp.js"></script>
-  <script src="./alarms.js"></script>
-  <script src="./visuals-gif.js"></script>
-  <script src="./app.js"></script>
+  <!-- MODULAR SCRIPTS (Supports both audio-dsp/audio-dps & visuals-gif/visulise-gif spellings) -->
+  <script src="./audio-dsp.js?v=7mc" onerror="var s=document.createElement('script');s.src='./audio-dps.js?v=7mc';document.body.appendChild(s);"></script>
+  <script src="./alarms.js?v=7mc"></script>
+  <script src="./visuals-gif.js?v=7mc" onerror="var s=document.createElement('script');s.src='./visulise-gif.js?v=7mc';document.body.appendChild(s);"></script>
+  <script src="./app.js?v=7mc"></script>
 
+  <!-- GUARANTEED UI BINDER FOR PRE-RENDERED C418 & THUNDER DOCKS -->
+  <script>
+    window.addEventListener('DOMContentLoaded', () => {
+      const c418Bar = document.getElementById('c418ControlBar');
+      const c418Desc = document.getElementById('c418ModeDesc');
+      const c418VolRow = document.getElementById('c418VolRow');
+      const c418Slider = document.getElementById('c418VolSlider');
+      const c418Val = document.getElementById('val-c418-vol');
 
+      const trackTitles = {
+        off: 'Rain Only',
+        lullaby: 'C418 - Subwoofer Lullaby',
+        sweden: 'C418 - Sweden',
+        wethands: 'C418 - Wet Hands'
+      };
+
+      function syncC418Dock() {
+        const mode = window.currentC418Mode || localStorage.getItem('gnr_c418_mode_v1') || 'lullaby';
+        const vol = window.currentC418Vol || Number(localStorage.getItem('gnr_c418_vol_v1')) || 65;
+        window.currentC418Mode = mode;
+        window.currentC418Vol = vol;
+
+        if (c418Bar) {
+          c418Bar.querySelectorAll('[data-c418]').forEach(btn => {
+            btn.classList.toggle('active', btn.getAttribute('data-c418') === mode);
+          });
+        }
+        if (c418Desc) c418Desc.textContent = `(${trackTitles[mode] || 'Rain Only'})`;
+        if (c418VolRow) c418VolRow.classList.toggle('hidden-row', mode === 'off');
+        if (c418Slider) c418Slider.value = vol;
+        if (c418Val) c418Val.textContent = `${vol}%`;
+      }
+
+      if (c418Bar && !c418Bar.dataset.bound) {
+        c418Bar.dataset.bound = 'true';
+        c418Bar.addEventListener('click', (e) => {
+          const btn = e.target.closest('[data-c418]');
+          if (!btn) return;
+          if (typeof triggerHaptic === 'function') triggerHaptic([35]);
+          window.currentC418Mode = btn.getAttribute('data-c418') || 'off';
+          try { localStorage.setItem('gnr_c418_mode_v1', window.currentC418Mode); } catch (err) {}
+          syncC418Dock();
+          if (typeof rebuildRainTrackNow === 'function') rebuildRainTrackNow(true);
+          if (window.currentC418Mode !== 'off' && !window.isPlaying && window.powerBtn) {
+            window.powerBtn.click();
+          }
+        });
+      }
+
+      if (c418Slider && !c418Slider.dataset.bound) {
+        c418Slider.dataset.bound = 'true';
+        let debounce = null;
+        c418Slider.addEventListener('input', () => {
+          window.currentC418Vol = Number(c418Slider.value);
+          if (c418Val) c418Val.textContent = `${window.currentC418Vol}%`;
+          try { localStorage.setItem('gnr_c418_vol_v1', String(window.currentC418Vol)); } catch (err) {}
+          clearTimeout(debounce);
+          debounce = setTimeout(() => {
+            if (typeof rebuildRainTrackNow === 'function') rebuildRainTrackNow(true);
+          }, 220);
+        });
+      }
+
+      // Bind Thunder Dock if pre-rendered
+      const tBar = document.getElementById('thunderControlBar');
+      const tDesc = document.getElementById('thunderModeDesc');
+      const tVolRow = document.getElementById('thunderVolRow');
+      const tSlider = document.getElementById('thunderVolSlider');
+      const tVal = document.getElementById('val-thunder-vol');
+      const modeDescs = { off: 'Silent Sky', distant: 'Horizon Roll', rolling: 'Cloud Rumble', storm: 'Close N-Wave' };
+
+      function syncThunderDock() {
+        const mode = window.currentThunderMode || localStorage.getItem('gnr_thunder_mode') || 'off';
+        const vol = window.currentThunderVol || Number(localStorage.getItem('gnr_thunder_vol_v1')) || 80;
+        window.currentThunderMode = mode;
+        window.currentThunderVol = vol;
+
+        if (tBar) {
+          tBar.querySelectorAll('[data-thunder]').forEach(btn => {
+            btn.classList.toggle('active', btn.getAttribute('data-thunder') === mode);
+          });
+        }
+        if (tDesc) tDesc.textContent = `(${modeDescs[mode] || 'Silent Sky'})`;
+        if (tVolRow) tVolRow.classList.toggle('hidden-row', mode === 'off');
+        if (tSlider) tSlider.value = vol;
+        if (tVal) tVal.textContent = `${vol}%`;
+      }
+
+      if (tBar && !tBar.dataset.bound) {
+        tBar.dataset.bound = 'true';
+        tBar.addEventListener('click', (e) => {
+          const modeBtn = e.target.closest('[data-thunder]');
+          if (modeBtn) {
+            if (typeof triggerHaptic === 'function') triggerHaptic([35]);
+            window.currentThunderMode = modeBtn.getAttribute('data-thunder') || 'off';
+            try { localStorage.setItem('gnr_thunder_mode', window.currentThunderMode); } catch (err) {}
+            syncThunderDock();
+            if (typeof rebuildRainTrackNow === 'function') rebuildRainTrackNow(true);
+            if (window.currentThunderMode !== 'off') {
+              if (!window.isPlaying && window.powerBtn) window.powerBtn.click();
+              if (typeof triggerThunderRumbleNow === 'function') triggerThunderRumbleNow(true);
+              if (typeof scheduleNextThunder === 'function') scheduleNextThunder();
+            } else if (window.thunderPlayer) {
+              window.thunderPlayer.pause();
+            }
+            return;
+          }
+          if (e.target.closest('#manualThunderStrikeBtn')) {
+            if (typeof triggerHaptic === 'function') triggerHaptic([60, 40, 80]);
+            if (!window.isPlaying && window.powerBtn) window.powerBtn.click();
+            if (typeof triggerThunderRumbleNow === 'function') triggerThunderRumbleNow(true);
+          }
+        });
+      }
+
+      if (tSlider && !tSlider.dataset.bound) {
+        tSlider.dataset.bound = 'true';
+        let tDebounce = null;
+        tSlider.addEventListener('input', () => {
+          window.currentThunderVol = Number(tSlider.value);
+          if (tVal) tVal.textContent = `${window.currentThunderVol}%`;
+          try { localStorage.setItem('gnr_thunder_vol_v1', String(window.currentThunderVol)); } catch (err) {}
+          clearTimeout(tDebounce);
+          tDebounce = setTimeout(() => {
+            if (typeof rebuildRainTrackNow === 'function') rebuildRainTrackNow(true);
+          }, 250);
+        });
+      }
+
+      syncC418Dock();
+      syncThunderDock();
+    });
+  </script>
 </body>
 </html>
