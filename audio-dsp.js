@@ -1,5 +1,5 @@
 // =========================================================================
-// 1. AUDIO-DPS.JS - SHARED STATE, RAIN WAV, 5-INSTRUMENT C418 ENSEMBLE & THUNDER
+// 1. AUDIO-DPS.JS - SHARED STATE, RAIN WAV, REAL C418 HARDWARE AUDIO & THUNDER
 // =========================================================================
 
 // Clear any stale Service Worker caches so updates apply immediately
@@ -51,7 +51,17 @@ if (!thunderPlayer) {
 applyLockScreenSafeAudioStyles(thunderPlayer);
 thunderPlayer.loop = false;
 
-// --- 2. GLOBAL SHARED STATE & CONSTANTS (DECLARED ONCE) ---
+// Dedicated hardware player for the actual original C418 studio recordings
+var c418Player = document.getElementById('c418Player');
+if (!c418Player) {
+  c418Player = document.createElement('audio');
+  c418Player.id = 'c418Player';
+  c418Player.crossOrigin = 'anonymous';
+  document.body.appendChild(c418Player);
+}
+applyLockScreenSafeAudioStyles(c418Player);
+
+// --- 2. GLOBAL SHARED STATE & CONSTANTS ---
 var currentRainBlob = null;
 var currentRainBlobUrl = null;
 var previousRainBlobUrl = null;
@@ -85,10 +95,8 @@ var isAudioUnlocked = false;
 var pendingHiddenRebuild = false;
 
 var SAMPLE_RATE = 24000;
-// 30.0s allows a complete, unhurried 8-bar arrangement at ~44 BPM
-var BLOCK_SECONDS = 30.0;
-// 4 blocks * 30s = 2 minutes continuous seamless WAV (~11 MB RAM)
-var CHAIN_BLOCKS = 4;
+var BLOCK_SECONDS = 20.0;
+var CHAIN_BLOCKS = 6; // 2 minutes continuous rain loop
 
 var STORAGE_KEYS = {
   ALARMS: 'gnr_alarms_v1',
@@ -104,10 +112,10 @@ var STORAGE_KEYS = {
   C418_VOL: 'gnr_c418_vol_v1'
 };
 
-var currentThunderMode = 'off'; // 'off' | 'distant' | 'rolling' | 'storm'
+var currentThunderMode = 'off';
 var currentThunderVol = 80;
-var currentC418Mode = 'sweden'; // 'off' | 'lullaby' | 'sweden' | 'wethands'
-var currentC418Vol = 75;
+var currentC418Mode = 'sweden';
+var currentC418Vol = 70;
 var thunderAutoTimer = null;
 var lightningFlashAlpha = 0;
 var selectedAudioSinkId = 'default';
@@ -124,7 +132,6 @@ try {
   selectedAudioSinkId = localStorage.getItem(STORAGE_KEYS.SINK_ID) || 'default';
 } catch (e) {}
 
-// Shared Playback & UI State
 var isPlaying = false;
 var isDimmed = false;
 var currentLocation = 'night';
@@ -136,11 +143,9 @@ var weatherEnvelopeScale = 1.0;
 var isSwappingRainSource = false;
 var isTransitioningWakeLock = false;
 
-// Shared Alarm State
 var isAlarmRinging = false;
 var isMaxVolPreview = false;
 
-// Shared Primary DOM References
 var powerBtn = document.getElementById('powerBtn');
 var synthPanel = document.getElementById('synthPanel');
 var natureToggleBtn = document.getElementById('natureToggleBtn');
@@ -164,7 +169,7 @@ function triggerHaptic(pattern = [60]) {
   }
 }
 
-// --- INJECT MOBILE-FRIENDLY TOUCH STYLES ---
+// --- UI STYLES ---
 function injectMobileAccessibleBarStyles() {
   if (document.getElementById('gnrMobileAccessibleStyles')) return;
   const style = document.createElement('style');
@@ -276,491 +281,71 @@ function injectMobileAccessibleBarStyles() {
       height: 20px;
       cursor: pointer;
     }
-    @media (max-width: 540px) {
-      .thunder-grid-pills {
-        grid-template-columns: repeat(2, 1fr);
-        gap: 7px;
-      }
-      .thunder-pill-btn {
-        min-height: 44px;
-        flex-direction: row;
-        gap: 6px;
-        font-size: 0.74rem;
-      }
-      #themeSelector {
-        display: grid !important;
-        grid-template-columns: repeat(3, 1fr);
-        gap: 6px;
-        width: 100%;
-      }
-      #themeSelector .theme-pill {
-        min-height: 38px;
-        justify-content: center;
-        text-align: center;
-        font-size: 0.70rem;
-      }
-      #audioOutputBar {
-        flex-direction: column;
-        align-items: stretch !important;
-        gap: 6px;
-        padding: 8px 10px;
-      }
-      #audioOutputSelect {
-        min-height: 38px;
-        font-size: 0.72rem !important;
-      }
-      #scanAudioDevicesBtn {
-        min-height: 38px;
-        padding: 0 12px !important;
-      }
-    }
   `;
   document.head.appendChild(style);
 }
 injectMobileAccessibleBarStyles();
 
 // =========================================================================
-// 3. 5-INSTRUMENT C418 CHAMBER ENSEMBLE SYNTHESIZER
-//    (Nylon Guitar + Felt Upright Piano + Bowed Cello/Viola + Celesta + Juno Pad)
+// 3. ACTUAL C418 ORIGINAL AUDIO PIPELINE (100% GENUINE MINECRAFT TRACKS)
 // =========================================================================
-function synthesizeC418AmbientIntoBuffers(chL, chR, sr, mode, musicGainNorm) {
-  if (!mode || mode === 'off' || musicGainNorm <= 0.01) return;
 
-  const numSamples = chL.length;
-  const cycleSec = numSamples / sr;
-  const secPerBeat = cycleSec / 32.0; // 32 beats over 30s = 64 BPM / half-time 44 BPM feel
+// Direct audio streams of Daniel Rosenfeld's original recordings
+// Tip: To support offline PWA use, download these mp3s into your root directory and change paths to './sweden.mp3', etc.
+var C418_AUDIO_SOURCES = {
+  sweden:   'https://ia800504.us.archive.org/33/items/MinecraftVolumeAlpha/18%20Sweden.mp3',
+  lullaby:  'https://ia800504.us.archive.org/33/items/MinecraftVolumeAlpha/03%20Subwoofer%20Lullaby.mp3',
+  wethands: 'https://ia800504.us.archive.org/33/items/MinecraftVolumeAlpha/14%20Wet%20Hands.mp3'
+};
 
-  const mL = new Float32Array(numSamples);
-  const mR = new Float32Array(numSamples);
+function getTargetC418Volume() {
+  const activeMode = window.currentC418Mode || currentC418Mode;
+  if (!activeMode || activeMode === 'off') return 0.0;
+  const baseRainVol = getTargetRainVolume();
+  const mixNorm = Math.max(0.05, Math.min(1.0, (window.currentC418Vol || currentC418Vol) / 100));
+  return Math.min(1.0, Math.max(0.01, baseRainVol * mixNorm * 0.92));
+}
 
-  // Equal-Temperament Pitch Table (A4 = 440 Hz)
-  const N = {
-    D2: 73.42, E2: 82.41, F2: 87.31, Fsharp2: 92.50, G2: 98.00, Gsharp2: 103.83, A2: 110.00, B2: 123.47,
-    C3: 130.81, Csharp3: 138.59, D3: 146.83, E3: 164.81, F3: 174.61, Fsharp3: 185.00, G3: 196.00, Gsharp3: 207.65, A3: 220.00, B3: 246.94,
-    C4: 261.63, Csharp4: 277.18, D4: 293.66, E4: 329.63, F4: 349.23, Fsharp4: 369.99, G4: 392.00, Gsharp4: 415.30, A4: 440.00, B4: 493.88,
-    C5: 523.25, Csharp5: 554.37, D5: 587.33, E5: 659.25, Fsharp5: 739.99, G5: 783.99, A5: 880.00, B5: 987.77
-  };
+async function syncC418PlayerState() {
+  if (!c418Player) return;
+  const activeMode = window.currentC418Mode || currentC418Mode;
 
-  // Multi-Instrument Event Queues
-  const events = [];    // { sec, freq, vel, pan, dur, inst: 'nylon' | 'feltPiano' | 'celesta' }
-  const bowedList = []; // { sec, dur, freqs, amp, isCello }
-
-  // Helper to roll a nylon guitar chord naturally across strings
-  function addNylonRoll(beat, freqs, vel, durBeats, spreadBeat = 0.08) {
-    freqs.forEach((f, idx) => {
-      events.push({
-        sec: (beat + idx * spreadBeat) * secPerBeat,
-        freq: f,
-        vel: vel + (idx * 0.02),
-        pan: -0.25 + (idx * 0.14),
-        dur: durBeats * secPerBeat,
-        inst: 'nylon'
-      });
-    });
+  if (!isPlaying || !activeMode || activeMode === 'off') {
+    if (!c418Player.paused) c418Player.pause();
+    return;
   }
 
-  if (mode === 'sweden') {
-    // =====================================================================
-    // 🏔️ C418 - "SWEDEN" (Multi-Instrument Score from Uploaded Guitar Tab)
-    //    Chords: Em -> G/Gmaj7 -> F#m -> A/D (Bars 1-8)
-    // =====================================================================
+  const targetSrc = C418_AUDIO_SOURCES[activeMode];
+  if (!targetSrc) return;
 
-    // --- BAR 1 (Beats 0-4): Em (0-2-2-0) + Bass Walk (F#2 -> G2) ---
-    addNylonRoll(0.0, [N.E2, N.E3, N.G3, N.B3], 0.56, 3.2);
-    events.push(
-      { sec: 0.0 * secPerBeat, freq: N.E2,      vel: 0.65, pan: -0.20, dur: 3.5 * secPerBeat, inst: 'feltPiano' },
-      { sec: 2.0 * secPerBeat, freq: N.Fsharp2, vel: 0.54, pan: -0.25, dur: 1.1 * secPerBeat, inst: 'nylon' },
-      { sec: 3.0 * secPerBeat, freq: N.G2,      vel: 0.58, pan: -0.22, dur: 1.1 * secPerBeat, inst: 'nylon' }
-    );
-
-    // --- BAR 2 (Beats 4-8): G -> F#m -> A/D ---
-    addNylonRoll(4.0, [N.G2, N.D3, N.G3, N.B3], 0.56, 1.9);
-    addNylonRoll(6.0, [N.Fsharp2, N.A2, N.Fsharp3, N.A3], 0.52, 1.0);
-    addNylonRoll(7.0, [N.D3, N.A3, N.Csharp4, N.E4], 0.54, 1.2);
-    events.push(
-      { sec: 4.0 * secPerBeat, freq: N.G2,      vel: 0.62, pan: -0.25, dur: 1.9 * secPerBeat, inst: 'feltPiano' },
-      { sec: 6.0 * secPerBeat, freq: N.Fsharp2, vel: 0.56, pan: -0.18, dur: 1.0 * secPerBeat, inst: 'feltPiano' },
-      { sec: 7.0 * secPerBeat, freq: N.D3,      vel: 0.58, pan: -0.10, dur: 1.1 * secPerBeat, inst: 'feltPiano' }
-    );
-
-    // --- BAR 3 (Beats 8-12): Em + Felt Piano & Nylon Melody Phrase 1 ---
-    addNylonRoll(8.0, [N.E2, N.E3, N.G3, N.B3], 0.56, 3.2);
-    events.push(
-      { sec: 10.0 * secPerBeat, freq: N.Fsharp2, vel: 0.52, pan: -0.25, dur: 1.0 * secPerBeat, inst: 'nylon' },
-      { sec: 11.0 * secPerBeat, freq: N.G2,      vel: 0.55, pan: -0.20, dur: 1.0 * secPerBeat, inst: 'nylon' },
-      // Iconic Melody Phrase 1 (Felt Piano + Nylon Unison): A4 -> B4 -> C#5 -> F#4
-      { sec: 9.0  * secPerBeat, freq: N.A4,      vel: 0.84, pan: -0.12, dur: 1.8 * secPerBeat, inst: 'feltPiano' },
-      { sec: 9.02 * secPerBeat, freq: N.A4,      vel: 0.62, pan:  0.18, dur: 1.6 * secPerBeat, inst: 'nylon' },
-      { sec: 10.0 * secPerBeat, freq: N.B4,      vel: 0.88, pan:  0.14, dur: 1.8 * secPerBeat, inst: 'feltPiano' },
-      { sec: 10.02* secPerBeat, freq: N.B4,      vel: 0.64, pan: -0.16, dur: 1.6 * secPerBeat, inst: 'nylon' },
-      { sec: 11.0 * secPerBeat, freq: N.Csharp5, vel: 0.92, pan:  0.24, dur: 2.2 * secPerBeat, inst: 'feltPiano' },
-      { sec: 11.0 * secPerBeat, freq: N.Csharp5, vel: 0.42, pan: -0.22, dur: 2.4 * secPerBeat, inst: 'celesta' }
-    );
-
-    // --- BAR 4 (Beats 12-16): Gmaj7 -> F#m -> A/D + Melody Resolution ---
-    addNylonRoll(12.0, [N.G2, N.Fsharp3, N.B3, N.Fsharp4], 0.58, 1.9);
-    addNylonRoll(14.0, [N.Fsharp2, N.A2, N.Fsharp3, N.A3], 0.52, 1.0);
-    addNylonRoll(15.0, [N.D3, N.A3, N.Csharp4, N.E4], 0.54, 1.2);
-    events.push(
-      { sec: 12.15 * secPerBeat, freq: N.Fsharp4, vel: 0.82, pan: -0.08, dur: 2.6 * secPerBeat, inst: 'feltPiano' },
-      { sec: 14.0  * secPerBeat, freq: N.D4,      vel: 0.74, pan:  0.12, dur: 1.2 * secPerBeat, inst: 'nylon' },
-      { sec: 15.0  * secPerBeat, freq: N.E4,      vel: 0.78, pan: -0.10, dur: 1.8 * secPerBeat, inst: 'feltPiano' }
-    );
-
-    // --- BAR 5 (Beats 16-20): Em + Bowed Cello Enters + High Melody Phrase 2 ---
-    addNylonRoll(16.0, [N.E2, N.E3, N.G3, N.B3], 0.56, 3.2);
-    events.push(
-      { sec: 18.0 * secPerBeat, freq: N.Fsharp2, vel: 0.52, pan: -0.25, dur: 1.0 * secPerBeat, inst: 'nylon' },
-      { sec: 19.0 * secPerBeat, freq: N.G2,      vel: 0.55, pan: -0.20, dur: 1.0 * secPerBeat, inst: 'nylon' },
-      // Melody Phrase 2: D5 -> B4 -> A4 (Tab Fret 10 -> 7 -> 5)
-      { sec: 17.0 * secPerBeat, freq: N.D5,      vel: 0.92, pan:  0.20, dur: 1.9 * secPerBeat, inst: 'feltPiano' },
-      { sec: 17.0 * secPerBeat, freq: N.D5,      vel: 0.48, pan: -0.20, dur: 2.2 * secPerBeat, inst: 'celesta' },
-      { sec: 18.0 * secPerBeat, freq: N.B4,      vel: 0.86, pan: -0.14, dur: 1.6 * secPerBeat, inst: 'feltPiano' },
-      { sec: 18.02* secPerBeat, freq: N.B4,      vel: 0.66, pan:  0.18, dur: 1.5 * secPerBeat, inst: 'nylon' },
-      { sec: 19.0 * secPerBeat, freq: N.A4,      vel: 0.84, pan:  0.10, dur: 2.0 * secPerBeat, inst: 'feltPiano' }
-    );
-
-    // --- BAR 6 (Beats 20-24): Gmaj7 -> F#m -> A/D ---
-    addNylonRoll(20.0, [N.G2, N.Fsharp3, N.B3, N.D4], 0.58, 1.9);
-    addNylonRoll(22.0, [N.Fsharp2, N.A2, N.Fsharp3, N.A3], 0.52, 1.0);
-    addNylonRoll(23.0, [N.D3, N.A3, N.Csharp4, N.E4], 0.54, 1.2);
-    events.push(
-      { sec: 20.15 * secPerBeat, freq: N.Fsharp4, vel: 0.82, pan: -0.12, dur: 2.2 * secPerBeat, inst: 'feltPiano' },
-      { sec: 22.0  * secPerBeat, freq: N.E4,      vel: 0.76, pan:  0.15, dur: 1.4 * secPerBeat, inst: 'nylon' },
-      { sec: 23.0  * secPerBeat, freq: N.A4,      vel: 0.80, pan: -0.05, dur: 1.8 * secPerBeat, inst: 'feltPiano' }
-    );
-
-    // --- BAR 7 (Beats 24-28): Bm -> E (Tab Bar 19 emotional bridge) ---
-    addNylonRoll(24.0, [N.B2, N.Fsharp3, N.B3, N.D4], 0.60, 2.0);
-    addNylonRoll(26.0, [N.E2, N.E3, N.Gsharp3, N.B3], 0.58, 2.0);
-    events.push(
-      { sec: 24.5 * secPerBeat, freq: N.Fsharp4, vel: 0.84, pan: -0.15, dur: 1.8 * secPerBeat, inst: 'feltPiano' },
-      { sec: 25.5 * secPerBeat, freq: N.A4,      vel: 0.86, pan:  0.15, dur: 1.8 * secPerBeat, inst: 'feltPiano' },
-      { sec: 26.5 * secPerBeat, freq: N.Gsharp4, vel: 0.82, pan:  0.22, dur: 2.2 * secPerBeat, inst: 'feltPiano' },
-      { sec: 26.5 * secPerBeat, freq: N.Gsharp4, vel: 0.40, pan: -0.18, dur: 2.2 * secPerBeat, inst: 'celesta' }
-    );
-
-    // --- BAR 8 (Beats 28-32): A -> D -> Gmaj7 Warm Resolution ---
-    addNylonRoll(28.0, [N.A2, N.E3, N.A3, N.Csharp4], 0.58, 1.8);
-    addNylonRoll(30.0, [N.G2, N.D3, N.B3, N.Fsharp4], 0.60, 2.0);
-    events.push(
-      { sec: 28.5 * secPerBeat, freq: N.A4,      vel: 0.85, pan: -0.12, dur: 1.8 * secPerBeat, inst: 'feltPiano' },
-      { sec: 29.5 * secPerBeat, freq: N.Fsharp4, vel: 0.80, pan:  0.16, dur: 1.8 * secPerBeat, inst: 'feltPiano' },
-      { sec: 30.5 * secPerBeat, freq: N.D4,      vel: 0.76, pan: -0.10, dur: 2.0 * secPerBeat, inst: 'nylon' },
-      { sec: 31.2 * secPerBeat, freq: N.E4,      vel: 0.78, pan:  0.00, dur: 2.4 * secPerBeat, inst: 'feltPiano' }
-    );
-
-    // Bowed Solo Cello & Warm Viola Section (Swells across Bars 3-8)
-    bowedList.push(
-      { sec: 8.0  * secPerBeat, dur: 4.0 * secPerBeat, freqs: [N.E2, N.B3, N.G3],      amp: 0.24, isCello: true },
-      { sec: 12.0 * secPerBeat, dur: 4.0 * secPerBeat, freqs: [N.G2, N.D3, N.Fsharp3], amp: 0.28, isCello: true },
-      { sec: 16.0 * secPerBeat, dur: 4.0 * secPerBeat, freqs: [N.E2, N.G3, N.B3],      amp: 0.32, isCello: true },
-      { sec: 20.0 * secPerBeat, dur: 4.0 * secPerBeat, freqs: [N.G2, N.D3, N.A3],      amp: 0.32, isCello: true },
-      { sec: 24.0 * secPerBeat, dur: 4.0 * secPerBeat, freqs: [N.B2, N.Fsharp3, N.D4], amp: 0.34, isCello: true },
-      { sec: 28.0 * secPerBeat, dur: 4.0 * secPerBeat, freqs: [N.A2, N.E3, N.Csharp4], amp: 0.30, isCello: true }
-    );
-
-  } else if (mode === 'lullaby') {
-    // =====================================================================
-    // 🟩 C418 - "SUBWOOFER LULLABY" (Juno Pad + Nylon Ostinato + Felt Piano + Celesta)
-    // =====================================================================
-    const tScale = cycleSec / 24.0;
-    bowedList.push(
-      { sec: 0.0  * tScale, dur: 12.0 * tScale, freqs: [N.C3, N.G3, N.B3, N.E4], amp: 0.34, isCello: false },
-      { sec: 12.0 * tScale, dur: 12.0 * tScale, freqs: [N.F2, N.C3, N.A3, N.E4], amp: 0.34, isCello: false }
-    );
-
-    const ostPattern1 = [N.G3, N.B3, N.C4, N.B3];
-    const ostPattern2 = [N.A3, N.C4, N.E4, N.C4];
-    for (let step = 0; step < 32; step++) {
-      const sec = step * 0.75 * tScale;
-      const f = step < 16 ? ostPattern1[step % 4] : ostPattern2[step % 4];
-      events.push({
-        sec,
-        freq: f,
-        vel: 0.44 + ((step % 4 === 0) ? 0.08 : 0),
-        pan: (step % 2 === 0) ? -0.22 : 0.22,
-        dur: 1.45 * tScale,
-        inst: step % 2 === 0 ? 'nylon' : 'feltPiano'
-      });
-    }
-
-    const lullabyLead = [
-      { sec: 1.50,  freq: N.C5, vel: 0.88, pan:  0.18, dur: 2.2 },
-      { sec: 3.00,  freq: N.D5, vel: 0.82, pan: -0.15, dur: 1.2 },
-      { sec: 3.75,  freq: N.D5, vel: 0.78, pan: -0.12, dur: 1.2 },
-      { sec: 4.50,  freq: N.E5, vel: 0.92, pan:  0.25, dur: 1.3 },
-      { sec: 5.25,  freq: N.E5, vel: 0.86, pan:  0.20, dur: 1.3 },
-      { sec: 6.00,  freq: N.D5, vel: 0.82, pan: -0.18, dur: 1.2 },
-      { sec: 6.75,  freq: N.D5, vel: 0.78, pan: -0.14, dur: 1.2 },
-      { sec: 7.50,  freq: N.B4, vel: 0.84, pan:  0.15, dur: 1.4 },
-      { sec: 8.25,  freq: N.C5, vel: 0.90, pan: -0.20, dur: 1.5 },
-      { sec: 9.00,  freq: N.B4, vel: 0.82, pan:  0.16, dur: 1.4 },
-      { sec: 9.75,  freq: N.G4, vel: 0.86, pan: -0.10, dur: 3.2 },
-      { sec: 13.50, freq: N.B4, vel: 0.84, pan:  0.18, dur: 1.2 },
-      { sec: 14.25, freq: N.B4, vel: 0.80, pan:  0.14, dur: 1.2 },
-      { sec: 15.00, freq: N.E5, vel: 0.94, pan: -0.24, dur: 2.2 },
-      { sec: 16.50, freq: N.D5, vel: 0.88, pan:  0.20, dur: 2.8 },
-      { sec: 18.75, freq: N.G4, vel: 0.78, pan: -0.18, dur: 1.2 },
-      { sec: 19.50, freq: N.A4, vel: 0.82, pan:  0.12, dur: 1.2 },
-      { sec: 20.25, freq: N.B4, vel: 0.86, pan: -0.15, dur: 1.4 },
-      { sec: 21.00, freq: N.C5, vel: 0.90, pan:  0.20, dur: 2.2 },
-      { sec: 22.50, freq: N.E4, vel: 0.80, pan:  0.00, dur: 3.0 }
-    ];
-    lullabyLead.forEach((m, idx) => {
-      events.push({ ...m, sec: m.sec * tScale, dur: m.dur * tScale, inst: 'feltPiano' });
-      if (idx % 3 === 0) {
-        events.push({ ...m, sec: m.sec * tScale + 0.01, vel: m.vel * 0.45, dur: m.dur * tScale, inst: 'celesta' });
-      }
-    });
-
-  } else if (mode === 'wethands') {
-    // =====================================================================
-    // 💧 C418 - "WET HANDS" (Nylon Guitar + Felt Piano Interlocking Arpeggios + Cello)
-    // =====================================================================
-    const tScale = cycleSec / 24.0;
-    const wetNotes = [
-      { sec: 0.20, freq: N.D3,      vel: 0.78, pan: -0.28, dur: 5.2, inst: 'nylon' },
-      { sec: 0.80, freq: N.A3,      vel: 0.62, pan: -0.14, dur: 4.5, inst: 'nylon' },
-      { sec: 1.40, freq: N.E4,      vel: 0.68, pan:  0.08, dur: 4.0, inst: 'feltPiano' },
-      { sec: 2.00, freq: N.Fsharp4, vel: 0.74, pan:  0.18, dur: 3.8, inst: 'nylon' },
-      { sec: 2.60, freq: N.A4,      vel: 0.82, pan: -0.12, dur: 3.4, inst: 'feltPiano' },
-      { sec: 3.20, freq: N.Csharp5, vel: 0.90, pan:  0.26, dur: 3.2, inst: 'feltPiano' },
-      { sec: 4.10, freq: N.B4,      vel: 0.84, pan: -0.18, dur: 2.6, inst: 'nylon' },
-      { sec: 4.95, freq: N.A4,      vel: 0.78, pan:  0.12, dur: 2.6, inst: 'feltPiano' },
-      { sec: 6.20,  freq: N.A2,      vel: 0.80, pan: -0.30, dur: 5.2, inst: 'nylon' },
-      { sec: 6.80,  freq: N.E3,      vel: 0.62, pan: -0.12, dur: 4.5, inst: 'nylon' },
-      { sec: 7.40,  freq: N.B3,      vel: 0.68, pan:  0.10, dur: 4.0, inst: 'feltPiano' },
-      { sec: 8.00,  freq: N.Csharp4, vel: 0.74, pan:  0.20, dur: 3.8, inst: 'nylon' },
-      { sec: 8.60,  freq: N.E4,      vel: 0.82, pan: -0.15, dur: 3.4, inst: 'feltPiano' },
-      { sec: 9.20,  freq: N.A4,      vel: 0.90, pan:  0.24, dur: 3.2, inst: 'feltPiano' },
-      { sec: 10.10, freq: N.Gsharp4, vel: 0.84, pan: -0.20, dur: 2.6, inst: 'nylon' },
-      { sec: 10.95, freq: N.E4,      vel: 0.78, pan:  0.10, dur: 2.6, inst: 'feltPiano' },
-      { sec: 12.20, freq: N.B2,      vel: 0.78, pan: -0.26, dur: 5.0, inst: 'nylon' },
-      { sec: 12.80, freq: N.Fsharp3, vel: 0.62, pan: -0.10, dur: 4.4, inst: 'nylon' },
-      { sec: 13.40, freq: N.A3,      vel: 0.66, pan:  0.12, dur: 4.0, inst: 'feltPiano' },
-      { sec: 14.00, freq: N.D4,      vel: 0.82, pan:  0.22, dur: 3.4, inst: 'nylon' },
-      { sec: 14.65, freq: N.E4,      vel: 0.86, pan: -0.18, dur: 3.2, inst: 'feltPiano' },
-      { sec: 15.30, freq: N.Fsharp4, vel: 0.92, pan:  0.25, dur: 3.2, inst: 'feltPiano' },
-      { sec: 16.20, freq: N.A4,      vel: 0.88, pan: -0.15, dur: 2.8, inst: 'nylon' },
-      { sec: 17.05, freq: N.E4,      vel: 0.80, pan:  0.15, dur: 2.6, inst: 'feltPiano' },
-      { sec: 18.20, freq: N.D3,      vel: 0.78, pan: -0.25, dur: 5.2, inst: 'nylon' },
-      { sec: 18.80, freq: N.A3,      vel: 0.62, pan: -0.08, dur: 4.5, inst: 'nylon' },
-      { sec: 19.40, freq: N.Csharp4, vel: 0.72, pan:  0.14, dur: 4.0, inst: 'feltPiano' },
-      { sec: 20.05, freq: N.Fsharp4, vel: 0.86, pan:  0.22, dur: 3.4, inst: 'feltPiano' },
-      { sec: 20.80, freq: N.E4,      vel: 0.84, pan: -0.16, dur: 3.2, inst: 'nylon' },
-      { sec: 21.60, freq: N.Csharp4, vel: 0.78, pan:  0.12, dur: 3.0, inst: 'feltPiano' },
-      { sec: 22.40, freq: N.B3,      vel: 0.74, pan: -0.10, dur: 2.8, inst: 'nylon' },
-      { sec: 23.15, freq: N.A3,      vel: 0.72, pan:  0.00, dur: 2.8, inst: 'feltPiano' }
-    ];
-    wetNotes.forEach(n => events.push({ ...n, sec: n.sec * tScale, dur: n.dur * tScale }));
-    bowedList.push(
-      { sec: 12.0 * tScale, dur: 6.0 * tScale, freqs: [N.B2, N.Fsharp3, N.D4], amp: 0.25, isCello: true },
-      { sec: 18.0 * tScale, dur: 6.0 * tScale, freqs: [N.D3, N.A3, N.Fsharp4], amp: 0.25, isCello: true }
-    );
+  if (c418Player.src !== targetSrc) {
+    c418Player.src = targetSrc;
+    c418Player.loop = true;
   }
 
-  // --- 1. RENDER BOWED SOLO CELLO / VIOLA & WARM JUNO PAD ---
-  bowedList.forEach(pad => {
-    const startIdx = Math.floor(pad.sec * sr);
-    const padSamples = Math.floor(pad.dur * sr);
-    const attSamples = Math.floor(padSamples * 0.30);
-    const relSamples = Math.floor(padSamples * 0.32);
+  if (selectedAudioSinkId && selectedAudioSinkId !== 'default' && canUseSetSinkId(c418Player)) {
+    try { await c418Player.setSinkId(selectedAudioSinkId); } catch (e) {}
+  }
 
-    pad.freqs.forEach((f, fIdx) => {
-      const pan = (fIdx % 2 === 0 ? -1 : 1) * (0.20 + fIdx * 0.08);
-      const voiceAmp = pad.isCello ? (fIdx === 0 ? 0.26 : 0.17) : (pad.amp * 0.35);
-      const gL = Math.cos((pan + 1) * Math.PI / 4) * voiceAmp;
-      const gR = Math.sin((pan + 1) * Math.PI / 4) * voiceAmp;
+  c418Player.volume = getTargetC418Volume();
 
-      // 3-oscillator ensemble detuning
-      const f1 = f * Math.pow(2, -8 / 1200);
-      const f2 = f;
-      const f3 = f * Math.pow(2, +8 / 1200);
-      let p1 = Math.random(), p2 = Math.random(), p3 = Math.random();
-      let lpL = 0, lpR = 0;
-
-      for (let i = 0; i < padSamples; i++) {
-        const cIdx = (startIdx + i) % numSamples;
-        const t = i / sr;
-
-        let env = 1.0;
-        if (i < attSamples) {
-          env = 0.5 * (1.0 - Math.cos(Math.PI * (i / attSamples)));
-        } else if (i > padSamples - relSamples) {
-          const rem = (padSamples - i) / relSamples;
-          env = 0.5 * (1.0 - Math.cos(Math.PI * Math.max(0, rem)));
-        }
-
-        if (pad.isCello) {
-          // Expressive 5.2 Hz cello finger vibrato after bow settles
-          const vib = 1.0 + (0.0022 * Math.min(1.0, t / 0.8) * Math.sin(2 * Math.PI * 5.2 * t));
-          p1 = (p1 + (f1 * vib) / sr) % 1.0;
-          p2 = (p2 + (f2 * vib) / sr) % 1.0;
-          p3 = (p3 + (f3 * vib) / sr) % 1.0;
-
-          const saw1 = 2.0 * p1 - 1.0;
-          const saw2 = 2.0 * p2 - 1.0;
-          const saw3 = 2.0 * p3 - 1.0;
-
-          const rawL = saw1 * 0.44 + saw2 * 0.36 + saw3 * 0.20;
-          const rawR = saw3 * 0.44 + saw2 * 0.36 + saw1 * 0.20;
-
-          const cutoff = 310 + 340 * env;
-          const alpha = (2 * Math.PI * cutoff) / (sr + 2 * Math.PI * cutoff);
-          lpL += alpha * (rawL - lpL);
-          lpR += alpha * (rawR - lpR);
-
-          mL[cIdx] += lpL * env * gL;
-          mR[cIdx] += lpR * env * gR;
-        } else {
-          // Warm Analog Juno Sub-Pad
-          const oscL = Math.sin(2 * Math.PI * (f - 0.30) * t) + 0.25 * Math.sin(2 * Math.PI * f * 0.5 * t);
-          const oscR = Math.sin(2 * Math.PI * (f + 0.30) * t) + 0.25 * Math.sin(2 * Math.PI * f * 0.5 * t);
-          mL[cIdx] += oscL * env * gL;
-          mR[cIdx] += oscR * env * gR;
-        }
-      }
-    });
-  });
-
-  // --- 2. RENDER NYLON GUITAR, FELT PIANO & GLASS CELESTA ---
-  events.forEach(ev => {
-    const startIdx = Math.floor(ev.sec * sr);
-    const freq = ev.freq;
-    const inst = ev.inst || 'feltPiano';
-    const decaySec = ev.dur || 3.2;
-    const noteSamples = Math.floor(sr * Math.min(BLOCK_SECONDS - 0.2, decaySec * 1.35));
-    const fadeOutSamples = Math.floor(sr * 0.28);
-
-    const gainL = Math.cos((ev.pan + 1) * Math.PI / 4) * ev.vel;
-    const gainR = Math.sin((ev.pan + 1) * Math.PI / 4) * ev.vel;
-
-    const p0 = Math.random() * Math.PI * 2;
-    const p1 = Math.random() * Math.PI * 2;
-    const p2 = Math.random() * Math.PI * 2;
-
-    let lpL = 0, lpR = 0;
-    let pluckLp = 0;
-
-    for (let i = 0; i < noteSamples; i++) {
-      const cIdx = (startIdx + i) % numSamples;
-      const t = i / sr;
-
-      let tailWin = 1.0;
-      if (i > noteSamples - fadeOutSamples) {
-        const rem = (noteSamples - i) / fadeOutSamples;
-        tailWin = 0.5 * (1.0 - Math.cos(Math.PI * Math.max(0, rem)));
-      }
-
-      if (inst === 'nylon') {
-        // Acoustic Nylon Guitar: Fast 6ms finger pluck + rich 2nd/3rd wood harmonics + fast brightness decay
-        const attack = t < 0.006 ? (t / 0.006) : 1.0;
-        const envBody = attack * (0.55 * Math.exp(-t / (decaySec * 0.24)) + 0.45 * Math.exp(-t / (decaySec * 0.58))) * tailWin;
-        const envH2 = attack * Math.exp(-t / (decaySec * 0.22)) * tailWin;
-        const envH3 = attack * Math.exp(-t / (decaySec * 0.10)) * tailWin;
-
-        let fingerPluck = 0;
-        if (t < 0.009) {
-          pluckLp += 0.32 * ((Math.random() * 2 - 1) - pluckLp);
-          fingerPluck = pluckLp * 0.18 * Math.sin((t / 0.009) * Math.PI);
-        }
-
-        const w1 = Math.sin(2 * Math.PI * freq * t + p0);
-        const w2 = Math.sin(2 * Math.PI * (freq * 2.0008) * t + p1) * 0.36 * envH2;
-        const w3 = Math.sin(2 * Math.PI * (freq * 3.002) * t + p2) * 0.14 * envH3;
-        const bodyRes = Math.sin(2 * Math.PI * (freq * 0.5) * t) * 0.22 * envBody;
-
-        const raw = (w1 * 0.65 * envBody) + w2 + w3 + bodyRes + fingerPluck;
-        const cutoff = 320 + 1650 * Math.exp(-t / 0.38);
-        const alpha = (2 * Math.PI * cutoff) / (sr + 2 * Math.PI * cutoff);
-        lpL += alpha * (raw - lpL);
-
-        mL[cIdx] += lpL * gainL;
-        mR[cIdx] += lpL * gainR;
-
-      } else if (inst === 'celesta') {
-        // C418 Glass Celesta / Rhodes Tine Chime
-        const attack = t < 0.008 ? (t / 0.008) : 1.0;
-        const envBell = attack * Math.exp(-t / (decaySec * 0.42)) * tailWin;
-        const envTine = attack * Math.exp(-t / 0.18);
-
-        const fund = Math.sin(2 * Math.PI * freq * t + p0) * 0.55 * envBell;
-        const tine = Math.sin(2 * Math.PI * (freq * 4.0) * t + p1) * 0.22 * envTine;
-        const chime = Math.sin(2 * Math.PI * (freq * 5.98) * t + p2) * 0.08 * envTine;
-
-        const sig = fund + tine + chime;
-        mL[cIdx] += sig * gainL;
-        mR[cIdx] += sig * gainR;
-
-      } else {
-        // Intimate Felt Upright Piano (3-string unison + keybed thump + felt damper LPF)
-        const attack = t < 0.032 ? 0.5 * (1.0 - Math.cos(Math.PI * (t / 0.032))) : 1.0;
-        const envMain = attack * (0.45 * Math.exp(-t / (decaySec * 0.22)) + 0.55 * Math.exp(-t / (decaySec * 0.65))) * tailWin;
-        const envH2 = attack * Math.exp(-t / (decaySec * 0.25)) * tailWin;
-
-        const sC = Math.sin(2 * Math.PI * freq * t + p0);
-        const sL = Math.sin(2 * Math.PI * (freq - 0.32) * t + p1);
-        const sR = Math.sin(2 * Math.PI * (freq + 0.32) * t + p2);
-        const h2 = Math.sin(2 * Math.PI * (freq * 2.001) * t) * 0.15 * envH2;
-        const sub = Math.sin(2 * Math.PI * (freq * 0.5) * t) * 0.26 * envMain;
-
-        let thump = 0;
-        if (t < 0.018) {
-          pluckLp += 0.18 * ((Math.random() * 2 - 1) - pluckLp);
-          thump = (pluckLp * 0.12 + Math.sin(2 * Math.PI * 112 * t) * 0.08) * Math.sin((t / 0.018) * Math.PI);
-        }
-
-        const rawL = ((sC * 0.38 + sL * 0.24) * envMain) + h2 + sub + thump;
-        const rawR = ((sC * 0.38 + sR * 0.24) * envMain) + h2 + sub + thump;
-
-        const cutoff = 260 + 880 * Math.exp(-t / 0.65);
-        const alpha = (2 * Math.PI * cutoff) / (sr + 2 * Math.PI * cutoff);
-        lpL += alpha * (rawL - lpL);
-        lpR += alpha * (rawR - lpR);
-
-        mL[cIdx] += lpL * gainL;
-        mR[cIdx] += lpR * gainR;
-      }
-    }
-  });
-
-  // --- 3. DARK CAVERN CONCERT HALL REVERB (1650 Hz LPF) ---
-  const tap1 = Math.floor(sr * 0.145);
-  const tap2 = Math.floor(sr * 0.315);
-  const tap3 = Math.floor(sr * 0.505);
-  const tap4 = Math.floor(sr * 0.740);
-  const lpAlpha = (2 * Math.PI * 1650) / (sr + 2 * Math.PI * 1650);
-
-  let revL = 0, revR = 0;
-  let filtL = 0, filtR = 0;
-  const masterMusicScale = musicGainNorm * 0.34;
-
-  const warmup = Math.floor(sr * 2.0);
-  for (let pass = 0; pass < numSamples + warmup; pass++) {
-    const i = pass % numSamples;
-    const i1 = (i - tap1 + numSamples) % numSamples;
-    const i2 = (i - tap2 + numSamples) % numSamples;
-    const i3 = (i - tap3 + numSamples) % numSamples;
-    const i4 = (i - tap4 + numSamples) % numSamples;
-
-    const echoL = mR[i1] * 0.44 + mL[i2] * 0.32 + mR[i3] * 0.22 + mL[i4] * 0.14;
-    const echoR = mL[i1] * 0.44 + mR[i2] * 0.32 + mL[i3] * 0.22 + mR[i4] * 0.14;
-
-    revL += 0.20 * (echoL - revL);
-    revR += 0.20 * (echoR - revR);
-
-    filtL += lpAlpha * ((mL[i] + revL * 0.50) - filtL);
-    filtR += lpAlpha * ((mR[i] + revR * 0.50) - filtR);
-
-    if (pass >= warmup) {
-      chL[i] += filtL * masterMusicScale;
-      chR[i] += filtR * masterMusicScale;
-    }
+  if (c418Player.paused) {
+    const p = c418Player.play();
+    if (p !== undefined) p.catch(() => {});
   }
 }
 
-// --- 4. LOCATION-ACCURATE, SURFACE-DOMINANT RAIN WAV GENERATOR ---
+c418Player.addEventListener('ended', () => {
+  if (isPlaying && currentC418Mode !== 'off') {
+    c418Player.currentTime = 0;
+    const p = c418Player.play();
+    if (p !== undefined) p.catch(() => {});
+  }
+});
+
+// =========================================================================
+// 4. CLEAN PROCEDURAL RAIN WAV GENERATOR
+// =========================================================================
 function generateSeamlessRainWavBlob(params) {
   const sr = SAMPLE_RATE;
   const numSamples = Math.floor(sr * BLOCK_SECONDS);
@@ -930,7 +515,6 @@ function generateSeamlessRainWavBlob(params) {
     });
   }
 
-  // --- LOCATION-SPECIFIC 3D SPATIAL REVERB ---
   let verbMix = 0.16, d1Sec = 0.033, d2Sec = 0.071, revAlpha = 0.25;
   const delay1 = Math.floor(sr * d1Sec);
   const delay2 = Math.floor(sr * d2Sec);
@@ -947,14 +531,7 @@ function generateSeamlessRainWavBlob(params) {
     chR[i] += revLpR * verbMix;
   }
 
-  // --- LAYER IN 5-INSTRUMENT C418 MINECRAFT ENSEMBLE ---
-  const activeC418 = window.currentC418Mode || currentC418Mode;
-  const activeC418Vol = window.currentC418Vol || currentC418Vol;
-  if (activeC418 && activeC418 !== 'off') {
-    synthesizeC418AmbientIntoBuffers(chL, chR, sr, activeC418, activeC418Vol / 100);
-  }
-
-  // --- EMBEDDED THUNDER ---
+  // Embedded Thunder
   if (thunderMode !== 'off' && typeof synthesizePhysicalThunderIntoBuffers === 'function') {
     const eventsToBake = thunderMode === 'storm' ? 2 : 1;
     const thunderUserGain = (currentThunderVol / 100);
@@ -1026,12 +603,18 @@ function ensureRainPlaying() {
     const p = rainPlayer.play();
     if (p !== undefined) p.catch(() => {});
   }
+  syncC418PlayerState();
 }
 
+rainPlayer.addEventListener('play', () => { syncC418PlayerState(); });
 rainPlayer.addEventListener('pause', () => {
+  if (!isPlaying && c418Player && !c418Player.paused) c418Player.pause();
   if (isPlaying && !isSwappingRainSource && !isTransitioningWakeLock && document.visibilityState === 'visible') {
     setTimeout(ensureRainPlaying, 80);
   }
+});
+rainPlayer.addEventListener('volumechange', () => {
+  if (c418Player && !c418Player.paused) c418Player.volume = getTargetC418Volume();
 });
 rainPlayer.addEventListener('ended', () => {
   if (isPlaying) {
@@ -1054,6 +637,7 @@ rainPlayer.addEventListener('playing', () => {
     previousRainBlobUrl = null;
   }
   cleanupStaleBlobUrls(trackedRainBlobUrls, currentRainBlobUrl);
+  syncC418PlayerState();
   if (typeof setupMediaSession === 'function') setupMediaSession();
 });
 rainPlayer.addEventListener('timeupdate', () => {
@@ -1094,40 +678,31 @@ function synthesizePhysicalThunderIntoBuffers(chL, chR, sr, startSampleOffset, m
     }
   }
 
-  const numSegments = mode === 'storm' ? 20 : (mode === 'rolling' ? 16 : 12);
-  const segments = [];
+  const numSegments = mode === 'storm' ? 20 : 14;
   let cursorSec = mode === 'storm' ? 0.05 : 0.18;
+  let brownL = 0, brownR = 0, svfLowL = 0, svfBandL = 0, svfLowR = 0, svfBandR = 0;
+
   for (let s = 0; s < numSegments; s++) {
     const normIdx = s / numSegments;
-    const startCutoff = mode === 'distant' ? (155 - normIdx * 95) : (mode === 'storm' ? (1950 * Math.pow(0.18, normIdx) + 58) : (780 * Math.pow(0.24, normIdx) + 50));
-    segments.push({
-      startIdx: Math.floor(cursorSec * sr),
-      attackSamples: Math.max(8, Math.floor((0.02 + normIdx * 0.18) * sr)),
-      decaySec: 0.28 + normIdx * 1.05,
-      amp: Math.pow(1.0 - normIdx * 0.68, 1.3) * 0.85,
-      fStart: startCutoff * (0.72 + 0.38 * proximity),
-      fEnd: Math.max(32, startCutoff * 0.26),
-      boomStartHz: 75 * (1.0 - normIdx * 0.35),
-      boomEndHz: 28,
-      pan: Math.max(-0.9, Math.min(0.9, startPan + (endPan - startPan) * normIdx))
-    });
-    cursorSec += 0.09 + normIdx * 0.38;
-    if (cursorSec > maxDurationSec - 1.4) break;
-  }
-
-  let brownL = 0, brownR = 0, svfLowL = 0, svfBandL = 0, svfLowR = 0, svfBandR = 0;
-  segments.forEach((seg, sIdx) => {
-    const segSamples = Math.floor((seg.attackSamples / sr + seg.decaySec * 2.5) * sr);
-    const gainL = Math.cos((seg.pan + 1) * Math.PI / 4);
-    const gainR = Math.sin((seg.pan + 1) * Math.PI / 4);
-    const decayRate = Math.exp(-1 / (sr * seg.decaySec * 0.44));
+    const startCutoff = mode === 'storm' ? (1950 * Math.pow(0.18, normIdx) + 58) : (780 * Math.pow(0.24, normIdx) + 50);
+    const fEnd = Math.max(32, startCutoff * 0.26);
+    const fStart = startCutoff * (0.72 + 0.38 * proximity);
+    const attackSamples = Math.max(8, Math.floor((0.02 + normIdx * 0.18) * sr));
+    const decaySec = 0.28 + normIdx * 1.05;
+    const segSamples = Math.floor((attackSamples / sr + decaySec * 2.5) * sr);
+    const segStart = Math.floor(cursorSec * sr);
+    const segAmp = Math.pow(1.0 - normIdx * 0.68, 1.3) * 0.85;
+    const pan = Math.max(-0.9, Math.min(0.9, startPan + (endPan - startPan) * normIdx));
+    const gainL = Math.cos((pan + 1) * Math.PI / 4);
+    const gainR = Math.sin((pan + 1) * Math.PI / 4);
+    const decayRate = Math.exp(-1 / (sr * decaySec * 0.44));
     let envDecay = 1.0, boomPhase = 0;
 
     for (let i = 0; i < segSamples; i++) {
-      const idx = seg.startIdx + i;
+      const idx = segStart + i;
       if (idx >= durSamples) break;
       const prog = i / segSamples;
-      const currCutoff = seg.fEnd + (seg.fStart - seg.fEnd) * Math.pow(1.0 - prog, 1.9);
+      const currCutoff = fEnd + (fStart - fEnd) * Math.pow(1.0 - prog, 1.9);
       const f = Math.min(0.62, 2 * Math.sin((Math.PI * currCutoff) / sr));
       const wL = Math.random() * 2 - 1, wR = Math.random() * 2 - 1;
       brownL = (brownL + wL * 0.12) * 0.988;
@@ -1136,17 +711,19 @@ function synthesizePhysicalThunderIntoBuffers(chL, chR, sr, startSampleOffset, m
       svfLowL += f * svfBandL; svfBandL += f * (brownL - svfLowL - 0.68 * svfBandL);
       svfLowR += f * svfBandR; svfBandR += f * (brownR - svfLowR - 0.68 * svfBandR);
 
-      const env = i < seg.attackSamples ? 0.5 * (1.0 - Math.cos(Math.PI * (i / seg.attackSamples))) : (envDecay *= decayRate);
-      const instBoomFreq = seg.boomEndHz + (seg.boomStartHz - seg.boomEndHz) * Math.exp(-prog * 4.2);
+      const env = i < attackSamples ? 0.5 * (1.0 - Math.cos(Math.PI * (i / attackSamples))) : (envDecay *= decayRate);
+      const instBoomFreq = 28 + (75 * (1.0 - normIdx * 0.35) - 28) * Math.exp(-prog * 4.2);
       boomPhase += (2 * Math.PI * instBoomFreq) / sr;
       const subBoom = Math.sin(boomPhase) * 0.32 * env * Math.exp(-prog * 2.1);
 
-      tL[idx] += (svfLowL * 1.5 + subBoom) * seg.amp * env * gainL;
-      tR[idx] += (svfLowR * 1.5 + subBoom) * seg.amp * env * gainR;
+      tL[idx] += (svfLowL * 1.5 + subBoom) * segAmp * env * gainL;
+      tR[idx] += (svfLowR * 1.5 + subBoom) * segAmp * env * gainR;
     }
-  });
+    cursorSec += 0.09 + normIdx * 0.38;
+    if (cursorSec > maxDurationSec - 1.4) break;
+  }
 
-  const masterScale = (mode === 'storm' ? 0.96 : (mode === 'rolling' ? 0.80 : 0.62)) * (0.70 + depthNorm * 0.48);
+  const masterScale = (mode === 'storm' ? 0.96 : 0.75) * (0.70 + depthNorm * 0.48);
   for (let i = 0; i < durSamples; i++) {
     const targetIdx = isCircular ? (startSampleOffset + i) % totalLen : (startSampleOffset + i);
     if (targetIdx < totalLen) {
@@ -1240,17 +817,14 @@ function scheduleNextThunder() {
 // =========================================================================
 // 8. C418 MUSIC DOCK & THUNDER DOCK
 // =========================================================================
-var c418VolDebounce = null;
-var thunderVolDebounce = null;
-
 function ensureC418MusicBarExists() {
   synthPanel = synthPanel || document.getElementById('synthPanel');
   if (!synthPanel) return;
   const trackTitles = {
     off: 'Rain Only',
-    lullaby: 'C418 - Subwoofer Lullaby (Ensemble)',
-    sweden: 'C418 - Sweden (Nylon, Piano & Cello)',
-    wethands: 'C418 - Wet Hands (Guitar & Piano)'
+    lullaby: 'C418 - Subwoofer Lullaby (Original)',
+    sweden: 'C418 - Sweden (Original Recording)',
+    wethands: 'C418 - Wet Hands (Original)'
   };
   let bar = document.getElementById('c418ControlBar');
   if (!bar) {
@@ -1261,7 +835,7 @@ function ensureC418MusicBarExists() {
     bar.innerHTML = `
       <div class="thunder-header-row">
         <div class="thunder-title-badge">
-          <span>🎻 Minecraft C418 Ensemble</span>
+          <span>🎹 C418 Soundtrack (Original Studio Audio)</span>
           <span class="thunder-mode-sub" id="c418ModeDesc">(${trackTitles[currentC418Mode] || 'C418 - Sweden'})</span>
         </div>
       </div>
@@ -1280,7 +854,7 @@ function ensureC418MusicBarExists() {
         </button>
       </div>
       <div class="thunder-vol-row ${currentC418Mode === 'off' ? 'hidden-row' : ''}" id="c418VolRow">
-        <span>🎵 Ensemble Mix</span>
+        <span>🎵 Piano Mix Level</span>
         <input type="range" id="c418VolSlider" min="10" max="100" step="5" value="${currentC418Vol}">
         <span id="val-c418-vol" style="min-width:34px;text-align:right;font-weight:700;color:var(--status-active);">${currentC418Vol}%</span>
       </div>
@@ -1317,7 +891,7 @@ function ensureC418MusicBarExists() {
       window.currentC418Mode = currentC418Mode;
       try { localStorage.setItem(STORAGE_KEYS.C418_MODE, currentC418Mode); } catch (err) {}
       updateC418UI();
-      if (typeof rebuildRainTrackNow === 'function') rebuildRainTrackNow(true);
+      syncC418PlayerState();
       if (currentC418Mode !== 'off' && !isPlaying && powerBtn) powerBtn.click();
     });
   }
@@ -1329,10 +903,7 @@ function ensureC418MusicBarExists() {
       window.currentC418Vol = currentC418Vol;
       if (cVolLabel) cVolLabel.textContent = `${currentC418Vol}%`;
       try { localStorage.setItem(STORAGE_KEYS.C418_VOL, String(currentC418Vol)); } catch (e) {}
-      clearTimeout(c418VolDebounce);
-      c418VolDebounce = setTimeout(() => {
-        if (typeof rebuildRainTrackNow === 'function') rebuildRainTrackNow(true);
-      }, 220);
+      if (c418Player) c418Player.volume = getTargetC418Volume();
     });
   }
   updateC418UI();
@@ -1432,10 +1003,6 @@ function ensureThunderBarExists() {
       window.currentThunderVol = currentThunderVol;
       if (tVolLabel) tVolLabel.textContent = `${currentThunderVol}%`;
       try { localStorage.setItem(STORAGE_KEYS.THUNDER_VOL, String(currentThunderVol)); } catch (e) {}
-      clearTimeout(thunderVolDebounce);
-      thunderVolDebounce = setTimeout(() => {
-        if (typeof rebuildRainTrackNow === 'function') rebuildRainTrackNow(true);
-      }, 250);
     });
   }
   updateThunderUI();
@@ -1476,6 +1043,7 @@ function ensureAudioOutputBarExists() {
     if (canUseSetSinkId(rainPlayer)) { try { await rainPlayer.setSinkId(targetId); } catch (e) {} }
     if (canUseSetSinkId(alarmPlayer)) { try { await alarmPlayer.setSinkId(targetId); } catch (e) {} }
     if (canUseSetSinkId(thunderPlayer)) { try { await thunderPlayer.setSinkId(targetId); } catch (e) {} }
+    if (canUseSetSinkId(c418Player)) { try { await c418Player.setSinkId(targetId); } catch (e) {} }
   }
 
   async function refreshAudioOutputs(requestPermission = false) {
