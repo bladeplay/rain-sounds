@@ -1,15 +1,23 @@
 const CACHE_NAME = 'night-rain-v6-fixed';
 
+const CACHE_NAME = 'gnr-cache-v7mc';
+
 const ASSETS = [
   './',
   './index.html',
-  './style.css',
-  './audio-dps.js?v=6fix',
-  './alarms.js?v=6fix',
-  './visulise-gif.js?v=6fix',
-  './app.js?v=6fix',
-  './manifest.json'
+  './style.css?v=7mc',
+  './audio-dps.js?v=7mc',
+  './alarms.js?v=7mc',
+  './visuals-gif.js?v=7mc',
+  './app.js?v=7mc',
+  './manifest.json',
+
+  // 🎹 C418 Original Studio Audio Files (Offline & Lock-Screen Playback)
+  './sweden.mp3',
+  './lullaby.mp3',
+  './wethands.mp3'
 ];
+
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
