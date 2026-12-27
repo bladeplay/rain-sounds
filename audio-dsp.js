@@ -59,6 +59,30 @@ var previousRainBlobUrl = null;
 var currentAlarmBlob = null;
 var currentAlarmBlobUrl = null;
 var currentThunderBlobUrl = null;
+
+// Safe Blob URL memory tracker to prevent leaks during rapid slider changes
+var trackedRainBlobUrls = new Set();
+var trackedThunderBlobUrls = new Set();
+
+function cleanupStaleBlobUrls(urlSet, activeUrl) {
+  urlSet.forEach(url => {
+    if (url !== activeUrl) {
+      urlSet.delete(url);
+      setTimeout(() => {
+        try { URL.revokeObjectURL(url); } catch (e) {}
+      }, 6000);
+    }
+  });
+}
+
+function canUseSetSinkId(audioEl) {
+  return Boolean(
+    audioEl &&
+    typeof audioEl.setSinkId === 'function' &&
+    'setSinkId' in HTMLMediaElement.prototype
+  );
+}
+
 var isAudioUnlocked = false;
 var pendingHiddenRebuild = false;
 
@@ -295,13 +319,11 @@ function injectMobileAccessibleBarStyles() {
   `;
   document.head.appendChild(style);
 }
-
 injectMobileAccessibleBarStyles();
 
 // =========================================================================
 // 3. AUTHENTIC C418 FELT PIANO & ANALOG PAD SYNTHESIZER (VOLUME ALPHA ACCURATE)
 // =========================================================================
-
 /**
  * Synthesizes C418's iconic compositions with:
  * - Authentic sheet-music chord voicings & melodic phrasing over a 24.0s 4-bar cycle
@@ -329,7 +351,7 @@ function synthesizeC418AmbientIntoBuffers(chL, chR, sr, mode, musicGainNorm) {
 
   if (mode === 'sweden') {
     // =====================================================================
-    // 🏔️ C418 - "SWEDEN" (Authentic 4-Bar Cycle: 6.0s per bar = 24.0s)
+    // C418 - "SWEDEN" (Authentic 4-Bar Cycle: 6.0s per bar = 24.0s)
     // =====================================================================
     // Bar 1 (0.0s - 6.0s): Dadd9/F# (Warm F#3 - A3 - D4 - E4 voicing)
     pianoNotes.push(
@@ -403,7 +425,7 @@ function synthesizeC418AmbientIntoBuffers(chL, chR, sr, mode, musicGainNorm) {
 
   } else if (mode === 'lullaby') {
     // =====================================================================
-    // 🟩 C418 - "SUBWOOFER LULLABY" (Authentic 8th-Note Ostinato + Lead)
+    // C418 - "SUBWOOFER LULLABY" (Authentic 8th-Note Ostinato + Lead)
     // =====================================================================
     // Deep analog subwoofer pad swells (Cmaj7 -> Fmaj7)
     padChords.push(
@@ -458,7 +480,7 @@ function synthesizeC418AmbientIntoBuffers(chL, chR, sr, mode, musicGainNorm) {
 
   } else if (mode === 'wethands') {
     // =====================================================================
-    // 💧 C418 - "WET HANDS" (Exact Volume Alpha Arpeggiated Score + Melody)
+    // C418 - "WET HANDS" (Exact Volume Alpha Arpeggiated Score + Melody)
     // =====================================================================
     // Bar 1 (0.0s - 6.0s): Dmaj9 Arpeggio (D3 - A3 - E4 - F#4 - A4 - C#5 - B4 - A4)
     const bar1 = [
@@ -471,6 +493,7 @@ function synthesizeC418AmbientIntoBuffers(chL, chR, sr, mode, musicGainNorm) {
       { sec: 4.10, freq: N.B4,      vel: 0.84, pan: -0.18, dur: 2.6, tone: 'lead' },
       { sec: 4.95, freq: N.A4,      vel: 0.78, pan:  0.12, dur: 2.6, tone: 'lead' }
     ];
+
     // Bar 2 (6.0s - 12.0s): Amaj9 Arpeggio (A2 - E3 - B3 - C#4 - E4 - A4 - G#4 - E4)
     const bar2 = [
       { sec: 6.20,  freq: N.A2,      vel: 0.80, pan: -0.30, dur: 5.2, tone: 'bass' },
@@ -482,6 +505,7 @@ function synthesizeC418AmbientIntoBuffers(chL, chR, sr, mode, musicGainNorm) {
       { sec: 10.10, freq: N.Gsharp4, vel: 0.84, pan: -0.20, dur: 2.6, tone: 'lead' },
       { sec: 10.95, freq: N.E4,      vel: 0.78, pan:  0.10, dur: 2.6, tone: 'lead' }
     ];
+
     // Bar 3 (12.0s - 18.0s): Bm7 -> F#m7 Counter-Melody
     const bar3 = [
       { sec: 12.20, freq: N.B2,      vel: 0.78, pan: -0.26, dur: 5.0, tone: 'bass' },
@@ -493,6 +517,7 @@ function synthesizeC418AmbientIntoBuffers(chL, chR, sr, mode, musicGainNorm) {
       { sec: 16.20, freq: N.A4,      vel: 0.88, pan: -0.15, dur: 2.8, tone: 'lead' },
       { sec: 17.05, freq: N.E4,      vel: 0.80, pan:  0.15, dur: 2.6, tone: 'lead' }
     ];
+
     // Bar 4 (18.0s - 24.0s): Dmaj7 -> E6 Warm Turnaround
     const bar4 = [
       { sec: 18.20, freq: N.D3,      vel: 0.78, pan: -0.25, dur: 5.2, tone: 'bass' },
@@ -504,6 +529,7 @@ function synthesizeC418AmbientIntoBuffers(chL, chR, sr, mode, musicGainNorm) {
       { sec: 22.40, freq: N.B3,      vel: 0.74, pan: -0.10, dur: 2.8, tone: 'chord' },
       { sec: 23.15, freq: N.A3,      vel: 0.72, pan:  0.00, dur: 2.8, tone: 'chord' }
     ];
+
     [...bar1, ...bar2, ...bar3, ...bar4].forEach(n => pianoNotes.push(n));
   }
 
@@ -524,7 +550,6 @@ function synthesizeC418AmbientIntoBuffers(chL, chR, sr, mode, musicGainNorm) {
       for (let i = 0; i < padSamples; i++) {
         const cIdx = (startIdx + i) % numSamples;
         const t = i / sr;
-
         let env = 1.0;
         if (i < attSamples) {
           env = 0.5 * (1.0 - Math.cos(Math.PI * (i / attSamples)));
@@ -532,11 +557,9 @@ function synthesizeC418AmbientIntoBuffers(chL, chR, sr, mode, musicGainNorm) {
           const rem = (padSamples - i) / relSamples;
           env = 0.5 * (1.0 - Math.cos(Math.PI * Math.max(0, rem)));
         }
-
         // Warm detuned analog pad oscillator pair
         const oscL = Math.sin(2 * Math.PI * (f - 0.32) * t + pL) + 0.25 * Math.sin(2 * Math.PI * f * 2.0 * t);
         const oscR = Math.sin(2 * Math.PI * (f + 0.32) * t + pR) + 0.25 * Math.sin(2 * Math.PI * f * 2.0 * t);
-
         mL[cIdx] += oscL * env * gL;
         mR[cIdx] += oscR * env * gR;
       }
@@ -568,10 +591,10 @@ function synthesizeC418AmbientIntoBuffers(chL, chR, sr, mode, musicGainNorm) {
 
     // 3-string unison chorus detuning (in Hz)
     const detune = isBass ? 0.25 : 0.42;
-
     const p0 = Math.random() * Math.PI * 2;
     const p1 = Math.random() * Math.PI * 2;
     const p2 = Math.random() * Math.PI * 2;
+
     let thumpLp = 0;
 
     for (let i = 0; i < noteSamples; i++) {
@@ -633,7 +656,7 @@ function synthesizeC418AmbientIntoBuffers(chL, chR, sr, mode, musicGainNorm) {
     }
   });
 
-  // --- 3. CIRCULARLUSH CONCERT HALL REVERB & WARM FELT LOW-PASS (2150 Hz) ---
+  // --- 3. CIRCULAR LUSH CONCERT HALL REVERB & WARM FELT LOW-PASS (2150 Hz) ---
   const tap1 = Math.floor(sr * 0.142);
   const tap2 = Math.floor(sr * 0.310);
   const tap3 = Math.floor(sr * 0.495);
@@ -687,6 +710,7 @@ function generateSeamlessRainWavBlob(params) {
   const proximity = 1.0 - distNorm;
   const distAtten = 0.30 + (proximity * 0.85);
   const airDamp = 0.42 + (proximity * 0.68);
+
   const fadeSamples = Math.floor(sr * 1.5);
   const totalGen = numSamples + fadeSamples;
 
@@ -744,10 +768,13 @@ function generateSeamlessRainWavBlob(params) {
 
   const effectiveToneHz = Math.min(4800, Math.max(280, toneHz * washLowpassMult * (0.55 + 0.45 * proximity)));
   const toneAlpha = Math.min(0.82, Math.max(0.04, (2 * Math.PI * effectiveToneHz) / (sr + 2 * Math.PI * effectiveToneHz)));
+
   const hpFreq = params.bedHighpassFreq || 175;
   const hpAlpha = Math.min(0.45, Math.max(0.015, (2 * Math.PI * hpFreq) / (sr + 2 * Math.PI * hpFreq)));
+
   const dFreq = params.depthFreq || 140;
   const depthAlpha = Math.min(0.35, Math.max(0.008, (2 * Math.PI * dFreq) / (sr + 2 * Math.PI * dFreq)));
+
   const bodyAlpha = Math.min(0.5, (2 * Math.PI * chamberFreq) / (sr + 2 * Math.PI * chamberFreq));
 
   const washGain = bedNorm * 0.165 * washGainMult;
@@ -1058,7 +1085,6 @@ function generateSeamlessRainWavBlob(params) {
 
   const headerBuffer = new ArrayBuffer(44);
   const view = new DataView(headerBuffer);
-
   function writeStr(offset, str) {
     for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i));
   }
@@ -1104,7 +1130,6 @@ function generateSeamlessRainWavBlob(params) {
 function getTargetRainVolume() {
   const masterVal = masterSlider ? Number(masterSlider.value) : 75;
   if (masterVal <= 0) return 0.0;
-
   const norm = Math.max(0.03, Math.min(1.0, masterVal / 100));
   const pleasantVol = Math.min(1.0, Math.pow(norm, 0.68) * weatherEnvelopeScale);
 
@@ -1161,13 +1186,15 @@ rainPlayer.addEventListener('error', () => {
 });
 
 rainPlayer.addEventListener('playing', () => {
-  if (previousRainBlobUrl && previousRainBlobUrl !== currentRainBlobUrl) {
-    const urlToRevoke = previousRainBlobUrl;
-    previousRainBlobUrl = null;
-    setTimeout(() => {
-      try { URL.revokeObjectURL(urlToRevoke); } catch (e) {}
-    }, 8000);
+  if (currentRainBlobUrl) {
+    trackedRainBlobUrls.add(currentRainBlobUrl);
   }
+  if (previousRainBlobUrl && previousRainBlobUrl !== currentRainBlobUrl) {
+    trackedRainBlobUrls.add(previousRainBlobUrl);
+    previousRainBlobUrl = null;
+  }
+  cleanupStaleBlobUrls(trackedRainBlobUrls, currentRainBlobUrl);
+
   if (typeof setupMediaSession === 'function') setupMediaSession();
 });
 
@@ -1197,13 +1224,14 @@ function synthesizePhysicalThunderIntoBuffers(chL, chR, sr, startSampleOffset, m
   if (mode === 'storm' || (mode === 'rolling' && proximity > 0.45)) {
     const leaderDur = Math.floor(sr * (mode === 'storm' ? 0.055 : 0.032));
     const snapIntensity = mode === 'storm' ? (0.85 + 0.35 * proximity) : (0.32 * proximity);
-
     const numSparks = mode === 'storm' ? 14 : 6;
+
     for (let sp = 0; sp < numSparks; sp++) {
       const spStart = Math.floor(Math.random() * leaderDur);
       const spLen = Math.floor(sr * (0.0012 + Math.random() * 0.0025));
       const spFreq = 1600 + Math.random() * 2600;
       const spAmp = (0.12 + Math.random() * 0.22) * snapIntensity;
+
       for (let j = 0; j < spLen && (spStart + j) < durSamples; j++) {
         const win = Math.exp(-j / (spLen * 0.35));
         const crackle = (Math.random() * 2 - 1) * Math.sin((2 * Math.PI * spFreq * j) / sr) * spAmp * win;
@@ -1239,8 +1267,8 @@ function synthesizePhysicalThunderIntoBuffers(chL, chR, sr, startSampleOffset, m
     const segAttack = (mode === 'storm' && s < 4)
       ? 0.008 + normIdx * 0.04 + Math.random() * 0.015
       : (0.045 + normIdx * 0.24 + Math.random() * 0.09);
-
     const segDecay = 0.28 + normIdx * 1.05 + Math.random() * 0.42;
+
     let segAmp = Math.pow(1.0 - normIdx * 0.68, 1.30) * (0.55 + Math.random() * 0.60);
     if (s === 0 && mode === 'storm') segAmp = 1.32;
     if (s === 3 || s === 7) segAmp *= 1.35;
@@ -1286,8 +1314,8 @@ function synthesizePhysicalThunderIntoBuffers(chL, chR, sr, startSampleOffset, m
     for (let i = 0; i < segSamples; i++) {
       const idx = seg.startIdx + i;
       if (idx >= durSamples) break;
-
       const prog = i / segSamples;
+
       const currCutoff = seg.fEnd + (seg.fStart - seg.fEnd) * Math.pow(1.0 - prog, 1.9);
       const f = Math.min(0.62, 2 * Math.sin((Math.PI * currCutoff) / sr));
       const q = 0.68;
@@ -1415,7 +1443,6 @@ function generateThunderStrikeWavBlob(mode = 'rolling') {
 function triggerLightningFlash(intensity = 0.22, mode = 'rolling') {
   if (isDimmed || document.visibilityState !== 'visible') return;
   lightningFlashAlpha = intensity;
-
   if (mode === 'storm' || mode === 'rolling') {
     setTimeout(() => {
       if (!isDimmed && document.visibilityState === 'visible') {
@@ -1437,14 +1464,11 @@ async function triggerThunderRumbleNow(manualStrike = false) {
   if (!manualStrike && (!isPlaying || currentThunderMode === 'off' || isAlarmRinging)) return;
 
   const wavBlob = generateThunderStrikeWavBlob(modeToUse);
-  const oldUrl = currentThunderBlobUrl;
   currentThunderBlobUrl = URL.createObjectURL(wavBlob);
+  trackedThunderBlobUrls.add(currentThunderBlobUrl);
+  cleanupStaleBlobUrls(trackedThunderBlobUrls, currentThunderBlobUrl);
 
-  if (oldUrl) {
-    setTimeout(() => { try { URL.revokeObjectURL(oldUrl); } catch (e) {} }, 10000);
-  }
-
-  if (selectedAudioSinkId && selectedAudioSinkId !== 'default' && typeof thunderPlayer.setSinkId === 'function') {
+  if (selectedAudioSinkId && selectedAudioSinkId !== 'default' && canUseSetSinkId(thunderPlayer)) {
     try { await thunderPlayer.setSinkId(selectedAudioSinkId); } catch (e) {}
   }
 
@@ -1460,6 +1484,7 @@ async function triggerThunderRumbleNow(manualStrike = false) {
     const flashInt = modeToUse === 'storm' ? 0.32 : (modeToUse === 'rolling' ? 0.16 : 0.07);
     triggerLightningFlash(flashInt * userThunderScale, modeToUse);
   }
+
   if (modeToUse === 'storm') {
     triggerHaptic([45, 35, 95]);
   } else if (manualStrike) {
@@ -1473,7 +1498,6 @@ async function triggerThunderRumbleNow(manualStrike = false) {
 function scheduleNextThunder() {
   clearTimeout(thunderAutoTimer);
   if (currentThunderMode === 'off') return;
-
   const minMs = currentThunderMode === 'storm' ? 11000 : (currentThunderMode === 'rolling' ? 18000 : 28000);
   const spanMs = currentThunderMode === 'storm' ? 12000 : 18000;
   const nextDelay = minMs + Math.random() * spanMs;
@@ -1493,6 +1517,7 @@ var c418VolDebounce = null;
 var thunderVolDebounce = null;
 
 function ensureC418MusicBarExists() {
+  synthPanel = synthPanel || document.getElementById('synthPanel');
   if (!synthPanel) return;
 
   const trackTitles = {
@@ -1515,7 +1540,6 @@ function ensureC418MusicBarExists() {
           <span class="thunder-mode-sub" id="c418ModeDesc">(${trackTitles[currentC418Mode] || 'C418 - Sweden'})</span>
         </div>
       </div>
-
       <div class="thunder-grid-pills" id="c418PillsGroup">
         <button type="button" class="thunder-pill-btn" data-c418="off">
           <span class="t-icon">🔇</span><span>Off</span>
@@ -1530,14 +1554,12 @@ function ensureC418MusicBarExists() {
           <span class="t-icon">💧</span><span>Wet Hands</span>
         </button>
       </div>
-
       <div class="thunder-vol-row ${currentC418Mode === 'off' ? 'hidden-row' : ''}" id="c418VolRow">
         <span>🎵 Piano Mix Level</span>
         <input type="range" id="c418VolSlider" min="10" max="100" step="5" value="${currentC418Vol}">
         <span id="val-c418-vol" style="min-width:34px;text-align:right;font-weight:700;color:var(--status-active);">${currentC418Vol}%</span>
       </div>
     `;
-
     if (natureBarEl && natureBarEl.parentNode) {
       natureBarEl.parentNode.insertBefore(bar, natureBarEl.nextSibling);
     } else {
@@ -1589,7 +1611,6 @@ function ensureC418MusicBarExists() {
       window.currentC418Vol = currentC418Vol;
       if (cVolLabel) cVolLabel.textContent = `${currentC418Vol}%`;
       try { localStorage.setItem(STORAGE_KEYS.C418_VOL, String(currentC418Vol)); } catch (e) {}
-
       clearTimeout(c418VolDebounce);
       c418VolDebounce = setTimeout(() => {
         if (typeof rebuildRainTrackNow === 'function') rebuildRainTrackNow(true);
@@ -1602,6 +1623,7 @@ function ensureC418MusicBarExists() {
 
 function ensureThunderBarExists() {
   ensureC418MusicBarExists();
+  synthPanel = synthPanel || document.getElementById('synthPanel');
   if (!synthPanel) return;
 
   const modeDescriptions = {
@@ -1627,7 +1649,6 @@ function ensureThunderBarExists() {
           ⚡ Strike Now
         </button>
       </div>
-
       <div class="thunder-grid-pills" id="thunderPillsGroup">
         <button type="button" class="thunder-pill-btn" data-thunder="off">
           <span class="t-icon">🔇</span><span>Off</span>
@@ -1642,14 +1663,12 @@ function ensureThunderBarExists() {
           <span class="t-icon">⛈️</span><span>Storm</span>
         </button>
       </div>
-
       <div class="thunder-vol-row ${currentThunderMode === 'off' ? 'hidden-row' : ''}" id="thunderVolRow">
         <span>🌩️ Thunder Intensity</span>
         <input type="range" id="thunderVolSlider" min="10" max="100" step="5" value="${currentThunderVol}">
         <span id="val-thunder-vol" style="min-width:34px;text-align:right;font-weight:700;color:var(--status-active);">${currentThunderVol}%</span>
       </div>
     `;
-
     if (c418BarEl && c418BarEl.parentNode) {
       c418BarEl.parentNode.insertBefore(bar, c418BarEl.nextSibling);
     } else {
@@ -1689,7 +1708,6 @@ function ensureThunderBarExists() {
         if (typeof saveSettingsToStorage === 'function') saveSettingsToStorage();
         updateThunderUI();
         if (typeof rebuildRainTrackNow === 'function') rebuildRainTrackNow(true);
-
         if (currentThunderMode !== 'off') {
           if (!isPlaying && powerBtn) powerBtn.click();
           triggerThunderRumbleNow(true);
@@ -1700,7 +1718,6 @@ function ensureThunderBarExists() {
         }
         return;
       }
-
       if (e.target.closest('#manualThunderStrikeBtn')) {
         triggerHaptic([60, 40, 80]);
         if (!isPlaying && powerBtn) powerBtn.click();
@@ -1739,7 +1756,9 @@ function ensureThunderBarExists() {
 
 // --- 9. AUDIO OUTPUT SELECTOR (SINK ROUTING) ---
 function ensureAudioOutputBarExists() {
+  synthPanel = synthPanel || document.getElementById('synthPanel');
   if (!synthPanel || document.getElementById('audioOutputBar')) return;
+
   const themeBar = synthPanel.querySelector('.theme-bar');
   const headerEl = synthPanel.querySelector('.header');
   const anchorEl = themeBar || headerEl;
@@ -1776,13 +1795,13 @@ function ensureAudioOutputBarExists() {
     } catch (e) {}
 
     const targetId = selectedAudioSinkId === 'default' ? '' : selectedAudioSinkId;
-    if (typeof rainPlayer.setSinkId === 'function') {
+    if (canUseSetSinkId(rainPlayer)) {
       try { await rainPlayer.setSinkId(targetId); } catch (e) {}
     }
-    if (typeof alarmPlayer.setSinkId === 'function') {
+    if (canUseSetSinkId(alarmPlayer)) {
       try { await alarmPlayer.setSinkId(targetId); } catch (e) {}
     }
-    if (typeof thunderPlayer.setSinkId === 'function') {
+    if (canUseSetSinkId(thunderPlayer)) {
       try { await thunderPlayer.setSinkId(targetId); } catch (e) {}
     }
   }
@@ -1815,9 +1834,9 @@ function ensureAudioOutputBarExists() {
       const devices = await navigator.mediaDevices.enumerateDevices();
       const outputs = devices.filter(d => d.kind === 'audiooutput');
       if (!selectEl) return;
-      selectEl.innerHTML = '';
 
-      if (outputs.length === 0 || typeof rainPlayer.setSinkId !== 'function') {
+      selectEl.innerHTML = '';
+      if (outputs.length === 0 || !canUseSetSinkId(rainPlayer)) {
         const opt = document.createElement('option');
         opt.value = 'default';
         opt.textContent = '🎧 System Default Output';
@@ -1845,15 +1864,29 @@ function ensureAudioOutputBarExists() {
       applyAudioSink(selectEl.value);
     });
   }
+
   if (scanBtn) {
     scanBtn.addEventListener('click', () => {
       triggerHaptic([40]);
       refreshAudioOutputs(true);
     });
   }
+
   if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
     navigator.mediaDevices.addEventListener('devicechange', () => refreshAudioOutputs(false));
   }
 
   refreshAudioOutputs(false);
+}
+
+// --- 10. SAFE AUTO-MOUNT OF UI DOCKS ---
+function initAudioDpsControls() {
+  ensureAudioOutputBarExists();
+  ensureThunderBarExists();
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', initAudioDpsControls);
+} else {
+  initAudioDpsControls();
 }
