@@ -1,18 +1,8 @@
 // =========================================================================
-// 2. ALARMS.JS - SMOOTH ACOUSTIC ALARMS, C418 JUKEBOX ENGINE & CLOCK
+// 2. ALARMS.JS - SMOOTH ACOUSTIC ALARM SYNTHESIS, SWELL ENGINE & CLOCK
 // =========================================================================
 
 var ALARM_SOUND_PROFILES = {
-  c418: {
-    name: 'C418 - Subwoofer Lullaby',
-    isC418: true,
-    lowNotes: [130.81, 164.81, 196.00, 246.94, 261.63], // C3, E3, G3, B3, C4
-    highNotes: [293.66, 329.63, 392.00, 493.88, 523.25, 587.33, 659.25], // D4, E4, G4, B4, C5, D5, E5
-    decay: 5.2,
-    attackSec: 0.038,     // Soft felt upright hammer
-    lpCutoffHz: 2150,     // Mellow acoustic piano warmth
-    reverbMix: 0.44       // Cathedral hall reverb
-  },
   bowls: {
     name: 'Tibetan Bowls',
     lowNotes: [216.00, 256.00, 288.00, 324.00],
@@ -95,14 +85,13 @@ var alarmsListEl = document.getElementById('alarmsList');
 var SWELL_DURATION_SECONDS = 60;
 var maxVolTimeout = null;
 var activeRingingAlarmId = null;
-var activeRingingSound = 'c418';
+var activeRingingSound = 'chimes';
 var swellUiInterval = null;
 var alarmSwellTimer = null;
 var alarmStartTimeMs = 0;
-var isJukeboxPlaying = false;
 
 var alarms = [
-  { id: 1, time: '07:00', sound: 'c418', enabled: true, snoozeUntil: null, lastTriggeredKey: null }
+  { id: 1, time: '07:00', sound: 'chimes', enabled: true, snoozeUntil: null, lastTriggeredKey: null }
 ];
 
 try {
@@ -110,34 +99,13 @@ try {
   if (savedAlarmsRaw) {
     const parsed = JSON.parse(savedAlarmsRaw);
     if (Array.isArray(parsed) && parsed.length > 0) {
-      alarms = parsed;
+      alarms = parsed.map(a => ({
+        ...a,
+        sound: ALARM_SOUND_PROFILES[a.sound] ? a.sound : 'chimes'
+      }));
     }
   }
 } catch (e) {}
-
-// Ensure C418 option is injected into the sound selector
-function ensureC418InSoundSelect() {
-  if (!alarmSoundSelect) return;
-  if (!alarmSoundSelect.querySelector('option[value="c418"]')) {
-    const opt = document.createElement('option');
-    opt.value = 'c418';
-    opt.textContent = '🟩 C418 - Subwoofer Lullaby';
-    alarmSoundSelect.prepend(opt);
-  }
-  // Inject dedicated Jukebox button next to Test buttons if missing
-  if (testAlarmBtn && !document.getElementById('c418JukeboxBtn')) {
-    const jBtn = document.createElement('button');
-    jBtn.type = 'button';
-    jBtn.id = 'c418JukeboxBtn';
-    jBtn.className = 'mini-btn';
-    jBtn.textContent = '💿 Jukebox';
-    jBtn.title = 'Play C418 Subwoofer Lullaby over the rain';
-    jBtn.addEventListener('click', toggleC418Jukebox);
-    testAlarmBtn.parentNode.appendChild(jBtn);
-  }
-}
-
-ensureC418InSoundSelect();
 
 function saveAlarmsToStorage() {
   try {
@@ -168,7 +136,7 @@ function renderAlarms() {
       snoozeText = `💤 ${m}:${s}`;
     }
 
-    const soundLabel = ALARM_SOUND_PROFILES[a.sound]?.name || 'C418';
+    const soundLabel = ALARM_SOUND_PROFILES[a.sound]?.name || 'Golden Chimes';
 
     row.innerHTML = `
       <div class="alarm-item-left">
@@ -216,12 +184,12 @@ if (addAlarmBtn) {
   addAlarmBtn.addEventListener('click', () => {
     triggerHaptic([40]);
     const val = (alarmTimeInput && alarmTimeInput.value) || '07:00';
-    const snd = (alarmSoundSelect && alarmSoundSelect.value) || 'c418';
+    const snd = (alarmSoundSelect && alarmSoundSelect.value) || 'chimes';
 
     alarms.push({
       id: Date.now(),
       time: val,
-      sound: snd,
+      sound: ALARM_SOUND_PROFILES[snd] ? snd : 'chimes',
       enabled: true,
       snoozeUntil: null,
       lastTriggeredKey: null
@@ -306,9 +274,7 @@ function updateClockAndCheckAlarms() {
   if (needsListRefresh) renderAlarms();
 }
 
-// =========================================================================
-// PROCEDURAL C418 "SUBWOOFER LULLABY" & ACOUSTIC HARMONIC LOOP SYNTHESIZER
-// =========================================================================
+// --- SMOOTH HARMONIC ALARM SYNTHESIS WITH SPATIAL REVERB & WARMTH FILTER ---
 function buildAlarmLoopWavBlob(profile) {
   const sr = SAMPLE_RATE;
   const dur = 16.0;
@@ -316,97 +282,41 @@ function buildAlarmLoopWavBlob(profile) {
   const chL = new Float32Array(numSamples);
   const chR = new Float32Array(numSamples);
 
-  const isC418 = Boolean(profile.isC418);
-  const events = [];
+  const lowPool = profile.lowNotes || [261.63, 329.63, 392.00];
+  const highPool = profile.highNotes || [523.25, 659.25, 783.99];
 
-  if (isC418) {
-    // --- C418 "SUBWOOFER LULLABY" SCORE: WARM BASS + HEARTBEAT OSTINATO + NOSTALGIC MELODY ---
-    // Key Frequencies
-    const G2 = 98.00, C3 = 130.81, E3 = 164.81, G3 = 196.00, B3 = 246.94;
-    const C4 = 261.63, E4 = 329.63, G4 = 392.00, B4 = 493.88;
-    const C5 = 523.25, D5 = 587.33, E5 = 659.25;
+  const musicalEvents = [
+    { sec: 0.25, pool: lowPool,  idx: 0, vel: 0.85, pan: -0.35 },
+    { sec: 1.45, pool: highPool, idx: 0, vel: 0.72, pan:  0.35 },
+    { sec: 2.85, pool: lowPool,  idx: 2, vel: 0.80, pan: -0.20 },
+    { sec: 4.50, pool: highPool, idx: 2, vel: 0.68, pan:  0.42 },
+    { sec: 6.40, pool: lowPool,  idx: 1, vel: 0.88, pan:  0.15 },
+    { sec: 7.75, pool: highPool, idx: 1, vel: 0.74, pan: -0.40 },
+    { sec: 9.35, pool: highPool, idx: 3, vel: 0.64, pan:  0.25 },
+    { sec: 11.20, pool: lowPool, idx: 3, vel: 0.84, pan: -0.30 },
+    { sec: 12.70, pool: highPool, idx: 0, vel: 0.70, pan:  0.30 },
+    { sec: 14.20, pool: lowPool,  idx: 0, vel: 0.76, pan:  0.00 }
+  ];
 
-    // 1. Deep "Subwoofer" Sustained Bass Roots (Rich low-end warmth)
-    events.push(
-      { sec: 0.15, freq: C3, subFreq: G2, vel: 0.92, pan: -0.15, dur: 7.2 },
-      { sec: 7.80, freq: C3, subFreq: G2, vel: 0.88, pan:  0.15, dur: 7.8 }
-    );
+  const attackSec = profile.attackSec || 0.12;
+  const decaySec = profile.decay || 4.5;
+  const harmRatio = profile.harmRatio || 2.0;
+  const thirdRatio = profile.thirdRatio || 3.0;
+  const detuneHz = profile.detuneHz || 0.6;
+  const subMix = profile.subMix ?? 0.28;
+  const harmMix = profile.harmMix ?? 0.16;
+  const thirdMix = profile.thirdMix ?? 0.05;
 
-    // 2. Pulse Ostinato: C4 -> B3 -> G3 -> B3 (Repeated gentle heartbeat)
-    const ostinato = [
-      { beat: 0.20, f: C4 }, { beat: 0.95, f: B3 }, { beat: 1.70, f: G3 }, { beat: 2.45, f: B3 },
-      { beat: 3.20, f: C4 }, { beat: 3.95, f: B3 }, { beat: 4.70, f: G3 }, { beat: 5.45, f: B3 },
-      { beat: 6.20, f: C4 }, { beat: 6.95, f: B3 }, { beat: 7.70, f: G3 }, { beat: 8.45, f: B3 },
-      { beat: 9.20, f: C4 }, { beat: 9.95, f: B3 }, { beat: 10.70, f: G3 }, { beat: 11.45, f: B3 },
-      { beat: 12.20, f: C4 }, { beat: 12.95, f: B3 }, { beat: 13.70, f: G3 }, { beat: 14.45, f: B3 }
-    ];
-    ostinato.forEach((o, idx) => {
-      events.push({
-        sec: o.beat,
-        freq: o.f,
-        subFreq: o.f * 0.5,
-        vel: 0.44 + (idx % 2 === 0 ? 0.08 : 0),
-        pan: idx % 2 === 0 ? -0.28 : 0.28,
-        dur: 1.8
-      });
-    });
-
-    // 3. The Iconic Subwoofer Lullaby High Melody
-    const c418Melody = [
-      { sec: 2.80, f: C5, vel: 0.95, pan:  0.22, dur: 3.8 },
-      { sec: 4.10, f: D5, vel: 0.88, pan: -0.18, dur: 2.4 },
-      { sec: 4.85, f: D5, vel: 0.84, pan: -0.15, dur: 2.2 },
-      { sec: 5.60, f: E5, vel: 0.98, pan:  0.30, dur: 3.5 },
-      { sec: 6.35, f: E5, vel: 0.92, pan:  0.25, dur: 3.2 },
-      { sec: 7.10, f: D5, vel: 0.86, pan: -0.20, dur: 2.4 },
-      { sec: 7.85, f: D5, vel: 0.82, pan: -0.18, dur: 2.2 },
-      { sec: 8.60, f: B4, vel: 0.88, pan:  0.15, dur: 2.8 },
-      { sec: 9.35, f: C5, vel: 0.94, pan: -0.25, dur: 3.6 },
-      { sec: 10.15, f: B4, vel: 0.85, pan:  0.18, dur: 2.2 },
-      { sec: 10.90, f: G4, vel: 0.89, pan: -0.15, dur: 3.4 },
-      { sec: 11.75, f: B4, vel: 0.84, pan:  0.22, dur: 2.4 },
-      { sec: 12.65, f: E5, vel: 0.96, pan: -0.32, dur: 3.8 },
-      { sec: 13.55, f: D5, vel: 0.88, pan:  0.25, dur: 3.2 },
-      { sec: 14.45, f: C5, vel: 0.92, pan:  0.00, dur: 3.5 }
-    ];
-    c418Melody.forEach(m => events.push(m));
-  } else {
-    // Other profiles (Chimes, Bowls, Harp, Gong)
-    const lowPool = profile.lowNotes || [261.63, 329.63];
-    const highPool = profile.highNotes || [523.25, 659.25];
-    const seq = [
-      { sec: 0.25, f: lowPool[0], vel: 0.85, pan: -0.35 },
-      { sec: 1.45, f: highPool[0], vel: 0.72, pan: 0.35 },
-      { sec: 2.85, f: lowPool[2 % lowPool.length], vel: 0.80, pan: -0.20 },
-      { sec: 4.50, f: highPool[2 % highPool.length], vel: 0.68, pan: 0.42 },
-      { sec: 6.40, f: lowPool[1 % lowPool.length], vel: 0.88, pan: 0.15 },
-      { sec: 7.75, f: highPool[1 % highPool.length], vel: 0.74, pan: -0.40 },
-      { sec: 9.35, f: highPool[3 % highPool.length], vel: 0.64, pan: 0.25 },
-      { sec: 11.20, f: lowPool[3 % lowPool.length], vel: 0.84, pan: -0.30 },
-      { sec: 12.70, f: highPool[0], vel: 0.70, pan: 0.30 },
-      { sec: 14.20, f: lowPool[0], vel: 0.76, pan: 0.00 }
-    ];
-    seq.forEach(s => events.push({
-      sec: s.sec,
-      freq: s.f,
-      subFreq: s.f * 0.5,
-      vel: s.vel,
-      pan: s.pan,
-      dur: (profile.decay || 4.2) * 1.5
-    }));
-  }
-
-  const attackSec = profile.attackSec || 0.045;
-  const decaySec = profile.decay || 4.8;
-  const detuneHz = isC418 ? 0.48 : (profile.detuneHz || 0.65);
-
-  events.forEach(ev => {
+  musicalEvents.forEach((ev) => {
     const startIdx = Math.floor(ev.sec * sr);
-    const freq = ev.freq;
-    const subF = ev.subFreq || (freq * 0.5);
-    const noteDurSec = Math.min(dur - 0.1, ev.dur || (decaySec * 1.5));
+    const freq = ev.pool[ev.idx % ev.pool.length];
+    const subFreq = freq * 0.5;
+    const harmFreq = freq * harmRatio;
+    const thirdFreq = freq * thirdRatio;
+
+    const noteDurSec = Math.min(dur - 0.2, decaySec * 1.65);
     const noteSamples = Math.floor(sr * noteDurSec);
-    const fadeOutSamples = Math.floor(sr * 0.28);
+    const fadeOutSamples = Math.floor(sr * 0.35);
 
     const gainL = Math.cos((ev.pan + 1) * Math.PI / 4) * ev.vel;
     const gainR = Math.sin((ev.pan + 1) * Math.PI / 4) * ev.vel;
@@ -418,7 +328,6 @@ function buildAlarmLoopWavBlob(profile) {
       const cIdx = (startIdx + i) % numSamples;
       const t = i / sr;
 
-      // S-curve felt hammer attack
       const attack = t < attackSec
         ? 0.5 * (1.0 - Math.cos(Math.PI * (t / attackSec)))
         : 1.0;
@@ -429,64 +338,73 @@ function buildAlarmLoopWavBlob(profile) {
         tailWindow = 0.5 * (1.0 - Math.cos(Math.PI * Math.max(0, rem)));
       }
 
-      // Felt piano physics: soft fundamental + warm octave + subtle third harmonic
-      const envMain = attack * Math.exp(-t / (decaySec * 0.46)) * tailWindow;
-      const envSub = attack * Math.exp(-t / (decaySec * 0.62)) * tailWindow;
-      const envHarm = attack * Math.exp(-t / (decaySec * 0.24)) * tailWindow;
+      const envMain = attack * Math.exp(-t / (decaySec * 0.48)) * tailWindow;
+      const envSub  = attack * Math.exp(-t / (decaySec * 0.58)) * tailWindow;
+      const envHarm = attack * Math.exp(-t / (decaySec * 0.26)) * tailWindow;
+      const envThird = attack * Math.exp(-t / (decaySec * 0.16)) * tailWindow;
 
       const fundL = Math.sin(2 * Math.PI * (freq - detuneHz * 0.5) * t + p0);
       const fundR = Math.sin(2 * Math.PI * (freq + detuneHz * 0.5) * t + p1);
-      const sub = Math.sin(2 * Math.PI * subF * t);
-      const harm = Math.sin(2 * Math.PI * (freq * 2.002) * t);
+      const subWave = Math.sin(2 * Math.PI * subFreq * t);
+      const harmWave = Math.sin(2 * Math.PI * harmFreq * t);
+      const thirdWave = Math.sin(2 * Math.PI * thirdFreq * t);
 
-      // Warm vinyl/tape flutter
-      const tapeFlutter = 1.0 + 0.02 * Math.sin(2 * Math.PI * 4.2 * t);
+      const shimmer = 1.0 + 0.035 * Math.sin(2 * Math.PI * 3.2 * t);
 
-      const sigL = (fundL * 0.58 * envMain + sub * 0.34 * envSub + harm * 0.12 * envHarm) * tapeFlutter;
-      const sigR = (fundR * 0.58 * envMain + sub * 0.34 * envSub + harm * 0.12 * envHarm) * tapeFlutter;
+      const sigL = (
+        fundL * 0.54 * envMain +
+        subWave * subMix * envSub +
+        harmWave * harmMix * envHarm +
+        thirdWave * thirdMix * envThird
+      ) * shimmer;
+
+      const sigR = (
+        fundR * 0.54 * envMain +
+        subWave * subMix * envSub +
+        harmWave * harmMix * envHarm +
+        thirdWave * thirdMix * envThird
+      ) * shimmer;
 
       chL[cIdx] += sigL * gainL;
       chR[cIdx] += sigR * gainR;
     }
   });
 
-  // --- CIRCULAR SPATIAL CONCERT REVERB & WARM LOW-PASS ---
-  const tap1 = Math.floor(sr * 0.125);
-  const tap2 = Math.floor(sr * 0.280);
-  const tap3 = Math.floor(sr * 0.440);
-  const revMix = profile.reverbMix ?? 0.42;
+  const tap1 = Math.floor(sr * 0.112);
+  const tap2 = Math.floor(sr * 0.247);
+  const tap3 = Math.floor(sr * 0.418);
+  const revMix = profile.reverbMix ?? 0.36;
 
-  const cutoffHz = profile.lpCutoffHz || 2200;
-  const lpAlpha = Math.min(0.72, (2 * Math.PI * cutoffHz) / (sr + 2 * Math.PI * cutoffHz));
+  const cutoffHz = profile.lpCutoffHz || 2400;
+  const lpAlpha = Math.min(0.75, (2 * Math.PI * cutoffHz) / (sr + 2 * Math.PI * cutoffHz));
   let revLpL = 0, revLpR = 0;
   let masterLpL = 0, masterLpR = 0;
 
-  const warmup = Math.floor(sr * 1.5);
-  for (let pass = 0; pass < numSamples + warmup; pass++) {
+  const warmupSamples = Math.floor(sr * 1.5);
+  for (let pass = 0; pass < numSamples + warmupSamples; pass++) {
     const i = pass % numSamples;
     const i1 = (i - tap1 + numSamples) % numSamples;
     const i2 = (i - tap2 + numSamples) % numSamples;
     const i3 = (i - tap3 + numSamples) % numSamples;
 
-    const echoL = chR[i1] * 0.45 + chL[i2] * 0.30 + chR[i3] * 0.20;
-    const echoR = chL[i1] * 0.45 + chR[i2] * 0.30 + chL[i3] * 0.20;
+    const echoL = chR[i1] * 0.46 + chL[i2] * 0.32 + chR[i3] * 0.22;
+    const echoR = chL[i1] * 0.46 + chR[i2] * 0.32 + chL[i3] * 0.22;
 
-    revLpL += 0.24 * (echoL - revLpL);
-    revLpR += 0.24 * (echoR - revLpR);
+    revLpL += 0.22 * (echoL - revLpL);
+    revLpR += 0.22 * (echoR - revLpR);
 
-    if (pass >= warmup) {
-      const mixL = chL[i] + revLpL * revMix;
-      const mixR = chR[i] + revLpR * revMix;
+    if (pass >= warmupSamples) {
+      const mixedL = chL[i] + revLpL * revMix;
+      const mixedR = chR[i] + revLpR * revMix;
 
-      masterLpL += lpAlpha * (mixL - masterLpL);
-      masterLpR += lpAlpha * (mixR - masterLpR);
+      masterLpL += lpAlpha * (mixedL - masterLpL);
+      masterLpR += lpAlpha * (mixedR - masterLpR);
 
       chL[i] = masterLpL;
       chR[i] = masterLpR;
     }
   }
 
-  // WAV Encoding
   const blockAlign = 4;
   const singleSize = numSamples * blockAlign;
   const repeat = 9;
@@ -494,7 +412,10 @@ function buildAlarmLoopWavBlob(profile) {
   const header = new ArrayBuffer(44);
   const view = new DataView(header);
 
-  function writeStr(o, s) { for (let i = 0; i < s.length; i++) view.setUint8(o + i, s.charCodeAt(i)); }
+  function writeStr(o, s) {
+    for (let i = 0; i < s.length; i++) view.setUint8(o + i, s.charCodeAt(i));
+  }
+
   writeStr(0, 'RIFF');
   view.setUint32(4, 36 + totalSize, true);
   writeStr(8, 'WAVE');
@@ -514,8 +435,8 @@ function buildAlarmLoopWavBlob(profile) {
   let offset = 0;
 
   for (let i = 0; i < numSamples; i++) {
-    const sL = Math.tanh(chL[i] * 1.12) * 0.90;
-    const sR = Math.tanh(chR[i] * 1.12) * 0.90;
+    const sL = Math.tanh(chL[i] * 1.15) * 0.92;
+    const sR = Math.tanh(chR[i] * 1.15) * 0.92;
     pcmView.setInt16(offset, sL < 0 ? sL * 0x8000 : sL * 0x7FFF, true);
     offset += 2;
     pcmView.setInt16(offset, sR < 0 ? sR * 0x8000 : sR * 0x7FFF, true);
@@ -537,8 +458,8 @@ function getAlarmSwellProgress() {
 }
 
 function primeAlarmPlayerForLockScreen() {
-  const selectedSound = (alarmSoundSelect && alarmSoundSelect.value) || 'c418';
-  const defaultProfile = ALARM_SOUND_PROFILES[selectedSound] || ALARM_SOUND_PROFILES.c418;
+  const selectedSound = (alarmSoundSelect && alarmSoundSelect.value) || 'chimes';
+  const defaultProfile = ALARM_SOUND_PROFILES[selectedSound] || ALARM_SOUND_PROFILES.chimes;
 
   if (!currentAlarmBlobUrl) {
     currentAlarmBlob = buildAlarmLoopWavBlob(defaultProfile);
@@ -560,7 +481,7 @@ function primeAlarmPlayerForLockScreen() {
 }
 
 function startHardwareAlarmLoop(soundKey, swellSeconds) {
-  const profile = ALARM_SOUND_PROFILES[soundKey] || ALARM_SOUND_PROFILES.c418;
+  const profile = ALARM_SOUND_PROFILES[soundKey] || ALARM_SOUND_PROFILES.chimes;
   const wavBlob = buildAlarmLoopWavBlob(profile);
   const oldAlarmUrl = currentAlarmBlobUrl;
 
@@ -619,36 +540,6 @@ function stopHardwareAlarmLoop() {
   }
 }
 
-// Dedicated Ambient C418 Jukebox Disc Player
-function toggleC418Jukebox() {
-  triggerHaptic([45]);
-  const jBtn = document.getElementById('c418JukeboxBtn');
-  if (isJukeboxPlaying) {
-    isJukeboxPlaying = false;
-    stopHardwareAlarmLoop();
-    if (jBtn) {
-      jBtn.classList.remove('active-max');
-      jBtn.textContent = '💿 Jukebox';
-    }
-    if (rainPlayer && isPlaying) {
-      rainPlayer.volume = getTargetRainVolume();
-    }
-  } else {
-    if (isAlarmRinging) stopRingingChimes();
-    isJukeboxPlaying = true;
-    if (jBtn) {
-      jBtn.classList.add('active-max');
-      jBtn.textContent = '⏹ Stop C418';
-    }
-    // Start calm, pleasant C418 background music loop at 70% volume
-    startHardwareAlarmLoop('c418', 0);
-    setTimeout(() => {
-      if (alarmPlayer) alarmPlayer.volume = 0.65;
-    }, 400);
-    if (!isPlaying && powerBtn) powerBtn.click();
-  }
-}
-
 function stopMaxVolPreview() {
   isMaxVolPreview = false;
   clearTimeout(maxVolTimeout);
@@ -656,7 +547,7 @@ function stopMaxVolPreview() {
     testMaxVolBtn.classList.remove('active-max');
     testMaxVolBtn.textContent = '🔊 Max Vol';
   }
-  if (!isAlarmRinging && !isJukeboxPlaying) {
+  if (!isAlarmRinging) {
     stopHardwareAlarmLoop();
     if (rainPlayer && isPlaying) {
       rainPlayer.volume = getTargetRainVolume();
@@ -673,13 +564,12 @@ if (testMaxVolBtn) {
       return;
     }
     if (isAlarmRinging) stopRingingChimes();
-    if (isJukeboxPlaying) toggleC418Jukebox();
 
     isMaxVolPreview = true;
     testMaxVolBtn.classList.add('active-max');
     testMaxVolBtn.textContent = '⏹ Stop Max';
 
-    const snd = (alarmSoundSelect && alarmSoundSelect.value) || 'c418';
+    const snd = (alarmSoundSelect && alarmSoundSelect.value) || 'chimes';
     startHardwareAlarmLoop(snd, 0);
 
     maxVolTimeout = setTimeout(() => {
@@ -691,20 +581,19 @@ if (testMaxVolBtn) {
 function startGentleAlarm(alarmId = null, soundKey = null) {
   if (isAlarmRinging) return;
   if (isMaxVolPreview) stopMaxVolPreview();
-  if (isJukeboxPlaying) toggleC418Jukebox();
   if (typeof requestWakeLock === 'function') requestWakeLock(false);
 
   triggerHaptic([120, 60, 120]);
   isAlarmRinging = true;
   activeRingingAlarmId = alarmId;
-  activeRingingSound = soundKey || (alarmSoundSelect && alarmSoundSelect.value) || 'c418';
+  activeRingingSound = soundKey || (alarmSoundSelect && alarmSoundSelect.value) || 'chimes';
   alarmStartTimeMs = Date.now();
 
   if (fullscreenOverlay) fullscreenOverlay.classList.add('active');
   startHardwareAlarmLoop(activeRingingSound, SWELL_DURATION_SECONDS);
   ensureRainPlaying();
 
-  const soundObj = ALARM_SOUND_PROFILES[activeRingingSound] || ALARM_SOUND_PROFILES.c418;
+  const soundObj = ALARM_SOUND_PROFILES[activeRingingSound] || ALARM_SOUND_PROFILES.chimes;
 
   swellUiInterval = setInterval(() => {
     const prog = getAlarmSwellProgress();
@@ -756,6 +645,6 @@ if (giantStopBtn) {
 
 if (testAlarmBtn) {
   testAlarmBtn.addEventListener('click', () => {
-    startGentleAlarm(alarms[0]?.id || null, alarmSoundSelect ? alarmSoundSelect.value : 'c418');
+    startGentleAlarm(alarms[0]?.id || null, alarmSoundSelect ? alarmSoundSelect.value : 'chimes');
   });
 }
