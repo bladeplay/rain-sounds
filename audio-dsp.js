@@ -1,5 +1,5 @@
 // =========================================================================
-// 1. AUDIO-DPS.JS - SHARED STATE, RAIN WAV, C418 AMBIENT & THUNDER DSP
+// 1. AUDIO-DPS.JS - SHARED STATE, RAIN WAV, C418 FELT PIANO & THUNDER DSP
 // =========================================================================
 
 // Clear any stale Service Worker caches so updates apply immediately
@@ -15,7 +15,6 @@ function applyLockScreenSafeAudioStyles(el) {
   el.setAttribute('webkit-playsinline', 'true');
   el.setAttribute('x-webkit-airplay', 'allow');
   el.preload = 'auto';
-  // Keep in layout tree (not display:none) so iOS/Android do not suspend background playback
   el.style.position = 'fixed';
   el.style.top = '-9999px';
   el.style.left = '-9999px';
@@ -64,9 +63,10 @@ var isAudioUnlocked = false;
 var pendingHiddenRebuild = false;
 
 var SAMPLE_RATE = 24000;
-var BLOCK_SECONDS = 20.0;
-// 6 blocks = 2 minutes per WAV file (~11 MB RAM) so mobile OS never evicts the Blob during sleep
-var CHAIN_BLOCKS = 6;
+// 24.0s allows a complete, unhurried 4-bar musical phrase (6.0s per bar)
+var BLOCK_SECONDS = 24.0;
+// 5 blocks * 24s = 2 minutes continuous WAV (~11 MB RAM - safe from mobile OS eviction)
+var CHAIN_BLOCKS = 5;
 
 var STORAGE_KEYS = {
   ALARMS: 'gnr_alarms_v1',
@@ -84,8 +84,8 @@ var STORAGE_KEYS = {
 
 var currentThunderMode = 'off'; // 'off' | 'distant' | 'rolling' | 'storm'
 var currentThunderVol = 80;
-var currentC418Mode = 'lullaby'; // 'off' | 'lullaby' | 'sweden' | 'wethands'
-var currentC418Vol = 65;         // 10% to 100% ambient music mix level
+var currentC418Mode = 'sweden'; // 'off' | 'lullaby' | 'sweden' | 'wethands'
+var currentC418Vol = 70;        // 10% to 100% ambient music mix level
 var thunderAutoTimer = null;
 var lightningFlashAlpha = 0;
 var selectedAudioSinkId = 'default';
@@ -95,7 +95,7 @@ try {
   const savedTVol = Number(localStorage.getItem(STORAGE_KEYS.THUNDER_VOL));
   if (!isNaN(savedTVol) && savedTVol >= 10 && savedTVol <= 100) currentThunderVol = savedTVol;
 
-  currentC418Mode = localStorage.getItem(STORAGE_KEYS.C418_MODE) || 'lullaby';
+  currentC418Mode = localStorage.getItem(STORAGE_KEYS.C418_MODE) || 'sweden';
   const savedCVol = Number(localStorage.getItem(STORAGE_KEYS.C418_VOL));
   if (!isNaN(savedCVol) && savedCVol >= 10 && savedCVol <= 100) currentC418Vol = savedCVol;
 
@@ -299,13 +299,15 @@ function injectMobileAccessibleBarStyles() {
 injectMobileAccessibleBarStyles();
 
 // =========================================================================
-// 3. PROCEDURAL C418 AMBIENT MUSIC MIXER (PLAYS INSIDE THE RAIN ENGINE)
+// 3. AUTHENTIC C418 FELT PIANO & ANALOG PAD SYNTHESIZER (VOLUME ALPHA ACCURATE)
 // =========================================================================
 
 /**
- * Synthesizes C418's iconic Minecraft felt-piano compositions directly into the
- * 20-second circular stereo rain buffer (chL, chR) so it plays continuously
- * alongside the rain and never stops when the phone screen is off.
+ * Synthesizes C418's iconic compositions with:
+ * - Authentic sheet-music chord voicings & melodic phrasing over a 24.0s 4-bar cycle
+ * - 3-string unison detuned felt piano with stretched-tuning inharmonicity
+ * - Soft wooden key-bed felt thump on note onset
+ * - Warm stereo analog synth pad layer (for Subwoofer Lullaby & Sweden)
  */
 function synthesizeC418AmbientIntoBuffers(chL, chR, sr, mode, musicGainNorm) {
   if (!mode || mode === 'off' || musicGainNorm <= 0.01) return;
@@ -314,151 +316,269 @@ function synthesizeC418AmbientIntoBuffers(chL, chR, sr, mode, musicGainNorm) {
   const mL = new Float32Array(numSamples);
   const mR = new Float32Array(numSamples);
 
-  // Musical Pitch Frequencies (Hz)
-  const G2 = 98.00, A2 = 110.00, B2 = 123.47, C3 = 130.81, D3 = 146.83, E3 = 164.81, Fsharp3 = 185.00, G3 = 196.00, A3 = 220.00, B3 = 246.94;
-  const C4 = 261.63, Csharp4 = 277.18, D4 = 293.66, E4 = 329.63, Fsharp4 = 369.99, G4 = 392.00, A4 = 440.00, B4 = 493.88;
-  const C5 = 523.25, Csharp5 = 554.37, D5 = 587.33, E5 = 659.25, Fsharp5 = 739.99;
+  // Exact Equal-Temperament Pitch Table (A4 = 440 Hz)
+  const N = {
+    F2: 87.31, Fsharp2: 92.50, G2: 98.00, Gsharp2: 103.83, A2: 110.00, B2: 123.47,
+    C3: 130.81, Csharp3: 138.59, D3: 146.83, E3: 164.81, F3: 174.61, Fsharp3: 185.00, G3: 196.00, Gsharp3: 207.65, A3: 220.00, B3: 246.94,
+    C4: 261.63, Csharp4: 277.18, D4: 293.66, E4: 329.63, F4: 349.23, Fsharp4: 369.99, G4: 392.00, Gsharp4: 415.30, A4: 440.00, B4: 493.88,
+    C5: 523.25, Csharp5: 554.37, D5: 587.33, E5: 659.25, Fsharp5: 739.99, G5: 783.99, A5: 880.00
+  };
 
-  const events = [];
+  const pianoNotes = [];
+  const padChords = [];
 
-  if (mode === 'lullaby') {
-    // --- TRACK 1: C418 "SUBWOOFER LULLABY" (20s Seamless Loop) ---
-    events.push(
-      { sec: 0.10, freq: C3, sub: G2, vel: 0.78, pan: -0.15, dur: 9.2 },
-      { sec: 10.10, freq: C3, sub: G2, vel: 0.76, pan: 0.15, dur: 9.2 }
+  if (mode === 'sweden') {
+    // =====================================================================
+    // 🏔️ C418 - "SWEDEN" (Authentic 4-Bar Cycle: 6.0s per bar = 24.0s)
+    // =====================================================================
+    // Bar 1 (0.0s - 6.0s): Dadd9/F# (Warm F#3 - A3 - D4 - E4 voicing)
+    pianoNotes.push(
+      { sec: 0.15, freq: N.D3,      vel: 0.72, pan: -0.25, dur: 5.6, tone: 'bass' },
+      { sec: 0.22, freq: N.Fsharp3, vel: 0.58, pan: -0.12, dur: 5.4, tone: 'chord' },
+      { sec: 0.29, freq: N.A3,      vel: 0.56, pan:  0.08, dur: 5.3, tone: 'chord' },
+      { sec: 0.36, freq: N.D4,      vel: 0.62, pan:  0.18, dur: 5.2, tone: 'chord' },
+      { sec: 0.44, freq: N.E4,      vel: 0.54, pan:  0.26, dur: 5.0, tone: 'chord' }
+    );
+    // Sweden Phrase 1 Right-Hand Melody: A4 -> B4 -> C#5 -> F#4
+    pianoNotes.push(
+      { sec: 1.50, freq: N.A4,      vel: 0.84, pan: -0.15, dur: 1.8, tone: 'lead' },
+      { sec: 2.55, freq: N.B4,      vel: 0.88, pan:  0.18, dur: 1.8, tone: 'lead' },
+      { sec: 3.60, freq: N.Csharp5, vel: 0.92, pan:  0.28, dur: 2.2, tone: 'lead' },
+      { sec: 4.65, freq: N.Fsharp4, vel: 0.80, pan: -0.10, dur: 3.2, tone: 'lead' }
     );
 
-    // Gentle C4 -> B3 -> G3 -> B3 Heartbeat Ostinato
-    const ost = [C4, B3, G3, B3];
-    for (let step = 0; step < 20; step++) {
-      const f = ost[step % 4];
-      events.push({
-        sec: step * 1.0,
+    // Bar 2 (6.0s - 12.0s): Gmaj7 / Em7(G bass) (G2 - G3 - B3 - E4)
+    pianoNotes.push(
+      { sec: 6.10, freq: N.G2, vel: 0.78, pan: -0.28, dur: 5.7, tone: 'bass' },
+      { sec: 6.18, freq: N.G3, vel: 0.56, pan: -0.10, dur: 5.4, tone: 'chord' },
+      { sec: 6.26, freq: N.B3, vel: 0.60, pan:  0.14, dur: 5.3, tone: 'chord' },
+      { sec: 6.34, freq: N.E4, vel: 0.64, pan:  0.24, dur: 5.2, tone: 'chord' }
+    );
+    // Sweden Phrase 2 Right-Hand Melody: A4 -> B4 -> C#5 -> D5 -> A4
+    pianoNotes.push(
+      { sec: 7.35,  freq: N.A4,      vel: 0.84, pan: -0.18, dur: 1.6, tone: 'lead' },
+      { sec: 8.25,  freq: N.B4,      vel: 0.88, pan:  0.15, dur: 1.6, tone: 'lead' },
+      { sec: 9.15,  freq: N.Csharp5, vel: 0.90, pan: -0.12, dur: 1.8, tone: 'lead' },
+      { sec: 10.05, freq: N.D5,      vel: 0.95, pan:  0.26, dur: 2.4, tone: 'lead' },
+      { sec: 11.00, freq: N.A4,      vel: 0.82, pan:  0.05, dur: 3.0, tone: 'lead' }
+    );
+
+    // Bar 3 (12.0s - 18.0s): Bm7 (B2 - F#3 - A3 - D4)
+    pianoNotes.push(
+      { sec: 12.10, freq: N.B2,      vel: 0.75, pan: -0.24, dur: 5.6, tone: 'bass' },
+      { sec: 12.18, freq: N.Fsharp3, vel: 0.56, pan: -0.08, dur: 5.3, tone: 'chord' },
+      { sec: 12.26, freq: N.A3,      vel: 0.58, pan:  0.12, dur: 5.2, tone: 'chord' },
+      { sec: 12.34, freq: N.D4,      vel: 0.62, pan:  0.22, dur: 5.1, tone: 'chord' }
+    );
+    // Sweden Phrase 3 Right-Hand Melody: D5 -> C#5 -> A4 -> F#4 -> E4
+    pianoNotes.push(
+      { sec: 13.35, freq: N.D5,      vel: 0.92, pan:  0.22, dur: 1.7, tone: 'lead' },
+      { sec: 14.30, freq: N.Csharp5, vel: 0.86, pan: -0.16, dur: 1.7, tone: 'lead' },
+      { sec: 15.25, freq: N.A4,      vel: 0.84, pan:  0.14, dur: 1.8, tone: 'lead' },
+      { sec: 16.20, freq: N.Fsharp4, vel: 0.78, pan: -0.20, dur: 2.2, tone: 'lead' },
+      { sec: 17.10, freq: N.E4,      vel: 0.80, pan:  0.08, dur: 3.0, tone: 'lead' }
+    );
+
+    // Bar 4 (18.0s - 24.0s): A Major 6 / Asus4 resolution (A2 - E3 - A3 - C#4)
+    pianoNotes.push(
+      { sec: 18.10, freq: N.A2,      vel: 0.76, pan: -0.22, dur: 5.6, tone: 'bass' },
+      { sec: 18.18, freq: N.E3,      vel: 0.58, pan: -0.06, dur: 5.3, tone: 'chord' },
+      { sec: 18.26, freq: N.A3,      vel: 0.60, pan:  0.14, dur: 5.2, tone: 'chord' },
+      { sec: 18.34, freq: N.Csharp4, vel: 0.62, pan:  0.22, dur: 5.1, tone: 'chord' }
+    );
+    // Sweden Phrase 4 Gentle Turnaround: A4 -> F#4 -> D4 -> E4
+    pianoNotes.push(
+      { sec: 19.40, freq: N.A4,      vel: 0.85, pan: -0.14, dur: 1.8, tone: 'lead' },
+      { sec: 20.45, freq: N.Fsharp4, vel: 0.80, pan:  0.18, dur: 1.8, tone: 'lead' },
+      { sec: 21.50, freq: N.D4,      vel: 0.76, pan: -0.12, dur: 2.2, tone: 'lead' },
+      { sec: 22.55, freq: N.E4,      vel: 0.78, pan:  0.00, dur: 3.2, tone: 'lead' }
+    );
+
+    // Subtle warm string/pad swell in the second half (like the original track)
+    padChords.push(
+      { sec: 6.0,  dur: 6.0, freqs: [N.G3, N.B3, N.D4], amp: 0.22 },
+      { sec: 12.0, dur: 6.0, freqs: [N.Fsharp3, N.B3, N.D4], amp: 0.24 },
+      { sec: 18.0, dur: 6.0, freqs: [N.E3, N.A3, N.Csharp4], amp: 0.22 }
+    );
+
+  } else if (mode === 'lullaby') {
+    // =====================================================================
+    // 🟩 C418 - "SUBWOOFER LULLABY" (Authentic 8th-Note Ostinato + Lead)
+    // =====================================================================
+    // Deep analog subwoofer pad swells (Cmaj7 -> Fmaj7)
+    padChords.push(
+      { sec: 0.0,  dur: 12.0, freqs: [N.C3, N.G3, N.B3, N.E4], amp: 0.30 },
+      { sec: 12.0, dur: 12.0, freqs: [N.F2, N.C3, N.A3, N.E4], amp: 0.30 }
+    );
+
+    // Rolling 8th-note Ostinato (0.75s per beat):
+    // First 12s: G3 - B3 - C4 - B3 | Second 12s: A3 - C4 - E4 - C4
+    const ostPattern1 = [N.G3, N.B3, N.C4, N.B3];
+    const ostPattern2 = [N.A3, N.C4, N.E4, N.C4];
+    for (let step = 0; step < 32; step++) {
+      const sec = step * 0.75;
+      const f = step < 16 ? ostPattern1[step % 4] : ostPattern2[step % 4];
+      pianoNotes.push({
+        sec,
         freq: f,
-        sub: f * 0.5,
-        vel: 0.36 + (step % 2 === 0 ? 0.06 : 0),
-        pan: step % 2 === 0 ? -0.25 : 0.25,
-        dur: 2.1
+        vel: 0.42 + ((step % 4 === 0) ? 0.08 : 0),
+        pan: (step % 2 === 0) ? -0.22 : 0.22,
+        dur: 1.45,
+        tone: 'chord'
       });
     }
 
-    // Nostalgic High Felt-Piano Melody
-    const lullabyMelody = [
-      { sec: 2.00, freq: C5, vel: 0.86, pan:  0.20, dur: 3.6 },
-      { sec: 4.00, freq: D5, vel: 0.80, pan: -0.18, dur: 2.2 },
-      { sec: 5.00, freq: D5, vel: 0.76, pan: -0.14, dur: 2.0 },
-      { sec: 6.00, freq: E5, vel: 0.90, pan:  0.28, dur: 3.4 },
-      { sec: 7.00, freq: E5, vel: 0.84, pan:  0.22, dur: 3.0 },
-      { sec: 8.00, freq: D5, vel: 0.78, pan: -0.20, dur: 2.4 },
-      { sec: 9.00, freq: D5, vel: 0.74, pan: -0.16, dur: 2.2 },
-      { sec: 10.00, freq: B4, vel: 0.80, pan: 0.15, dur: 2.8 },
-      { sec: 11.00, freq: C5, vel: 0.88, pan: -0.22, dur: 3.4 },
-      { sec: 12.00, freq: B4, vel: 0.78, pan: 0.18, dur: 2.2 },
-      { sec: 13.00, freq: G4, vel: 0.82, pan: -0.15, dur: 3.5 },
-      { sec: 14.50, freq: B4, vel: 0.76, pan: 0.20, dur: 2.4 },
-      { sec: 15.80, freq: E5, vel: 0.88, pan: -0.28, dur: 3.4 },
-      { sec: 17.00, freq: D5, vel: 0.82, pan: 0.22, dur: 3.0 },
-      { sec: 18.20, freq: C5, vel: 0.85, pan: 0.00, dur: 3.6 }
-    ];
-    lullabyMelody.forEach(m => events.push({ ...m, sub: m.freq * 0.5 }));
+    // Authentic Subwoofer Lullaby Right-Hand Felt Piano Melody
+    // Phrase 1: C5 - D5 - D5 - E5 - E5 - D5 - D5 - B4 - C5 - B4 - G4
+    const lullabyLead = [
+      { sec: 1.50,  freq: N.C5, vel: 0.88, pan:  0.18, dur: 2.2 },
+      { sec: 3.00,  freq: N.D5, vel: 0.82, pan: -0.15, dur: 1.2 },
+      { sec: 3.75,  freq: N.D5, vel: 0.78, pan: -0.12, dur: 1.2 },
+      { sec: 4.50,  freq: N.E5, vel: 0.92, pan:  0.25, dur: 1.3 },
+      { sec: 5.25,  freq: N.E5, vel: 0.86, pan:  0.20, dur: 1.3 },
+      { sec: 6.00,  freq: N.D5, vel: 0.82, pan: -0.18, dur: 1.2 },
+      { sec: 6.75,  freq: N.D5, vel: 0.78, pan: -0.14, dur: 1.2 },
+      { sec: 7.50,  freq: N.B4, vel: 0.84, pan:  0.15, dur: 1.4 },
+      { sec: 8.25,  freq: N.C5, vel: 0.90, pan: -0.20, dur: 1.5 },
+      { sec: 9.00,  freq: N.B4, vel: 0.82, pan:  0.16, dur: 1.4 },
+      { sec: 9.75,  freq: N.G4, vel: 0.86, pan: -0.10, dur: 3.2 },
 
-  } else if (mode === 'sweden') {
-    // --- TRACK 2: C418 "SWEDEN" (Calm D-Major / G-Major / B-Minor Chord Progression) ---
-    const swedenChords = [
-      // Bar 1: D Major 7 (D3, A3, F#4)
-      { sec: 0.20, freq: D3, sub: D3 * 0.5, vel: 0.78, pan: -0.20, dur: 4.6 },
-      { sec: 0.35, freq: A3, sub: D3,       vel: 0.56, pan:  0.15, dur: 4.4 },
-      { sec: 0.50, freq: Fsharp4, sub: A3,  vel: 0.68, pan:  0.25, dur: 4.4 },
-      // Bar 2: G Major 7 (G2, D3, B3, F#4)
-      { sec: 5.00, freq: G2, sub: G2,       vel: 0.82, pan: -0.25, dur: 4.6 },
-      { sec: 5.15, freq: D3, sub: G2,       vel: 0.58, pan:  0.10, dur: 4.4 },
-      { sec: 5.30, freq: B3, sub: D3,       vel: 0.66, pan:  0.28, dur: 4.4 },
-      // Bar 3: B Minor 7 (B2, F#3, D4, A4)
-      { sec: 10.00, freq: B2, sub: B2 * 0.5, vel: 0.78, pan: -0.18, dur: 4.6 },
-      { sec: 10.15, freq: Fsharp3, sub: B2,  vel: 0.56, pan:  0.18, dur: 4.4 },
-      { sec: 10.30, freq: D4, sub: Fsharp3,  vel: 0.65, pan: -0.22, dur: 4.4 },
-      // Bar 4: A Major 6 (A2, E3, C#4, E4)
-      { sec: 15.00, freq: A2, sub: A2 * 0.5, vel: 0.80, pan: -0.15, dur: 4.6 },
-      { sec: 15.15, freq: E3, sub: A2,       vel: 0.58, pan:  0.15, dur: 4.4 },
-      { sec: 15.30, freq: Csharp4, sub: E3,  vel: 0.64, pan:  0.22, dur: 4.4 }
+      // Phrase 2 (Over Fmaj7): B4 - B4 - E5 - D5 ... G4 - A4 - B4 - C5 - G4 - E4
+      { sec: 13.50, freq: N.B4, vel: 0.84, pan:  0.18, dur: 1.2 },
+      { sec: 14.25, freq: N.B4, vel: 0.80, pan:  0.14, dur: 1.2 },
+      { sec: 15.00, freq: N.E5, vel: 0.94, pan: -0.24, dur: 2.2 },
+      { sec: 16.50, freq: N.D5, vel: 0.88, pan:  0.20, dur: 2.8 },
+      { sec: 18.75, freq: N.G4, vel: 0.78, pan: -0.18, dur: 1.2 },
+      { sec: 19.50, freq: N.A4, vel: 0.82, pan:  0.12, dur: 1.2 },
+      { sec: 20.25, freq: N.B4, vel: 0.86, pan: -0.15, dur: 1.4 },
+      { sec: 21.00, freq: N.C5, vel: 0.90, pan:  0.20, dur: 2.2 },
+      { sec: 22.50, freq: N.E4, vel: 0.80, pan:  0.00, dur: 3.0 }
     ];
-    swedenChords.forEach(c => events.push(c));
-
-    // Iconic Sweden Top Piano Line
-    const swedenMelody = [
-      { sec: 1.40, freq: A4,      vel: 0.82, pan: -0.20, dur: 2.8 },
-      { sec: 2.60, freq: B4,      vel: 0.85, pan:  0.22, dur: 2.8 },
-      { sec: 3.80, freq: Csharp5, vel: 0.88, pan: -0.15, dur: 3.2 },
-      { sec: 6.20, freq: D5,      vel: 0.90, pan:  0.25, dur: 3.0 },
-      { sec: 7.50, freq: Fsharp5, vel: 0.92, pan: -0.28, dur: 3.4 },
-      { sec: 8.80, freq: E5,      vel: 0.86, pan:  0.18, dur: 3.2 },
-      { sec: 11.40, freq: D5,     vel: 0.88, pan: -0.22, dur: 2.8 },
-      { sec: 12.70, freq: B4,     vel: 0.82, pan:  0.20, dur: 2.8 },
-      { sec: 13.90, freq: A4,     vel: 0.84, pan: -0.18, dur: 3.2 },
-      { sec: 16.40, freq: Fsharp4, vel: 0.86, pan: 0.15, dur: 3.4 },
-      { sec: 17.80, freq: E4,     vel: 0.80, pan:  0.00, dur: 3.5 }
-    ];
-    swedenMelody.forEach(m => events.push({ ...m, sub: m.freq * 0.5 }));
+    lullabyLead.forEach(m => pianoNotes.push({ ...m, tone: 'lead' }));
 
   } else if (mode === 'wethands') {
-    // --- TRACK 3: C418 "WET HANDS" (Gentle Arpeggiated Acoustic Piano) ---
-    const wetArp = [
-      // Phrase 1 (A Major 9th arpeggio)
-      { sec: 0.20, freq: A2,      vel: 0.76, pan: -0.30, dur: 4.5 },
-      { sec: 0.85, freq: E3,      vel: 0.58, pan: -0.15, dur: 3.8 },
-      { sec: 1.50, freq: B3,      vel: 0.64, pan:  0.10, dur: 3.4 },
-      { sec: 2.15, freq: Csharp4, vel: 0.72, pan:  0.25, dur: 3.2 },
-      { sec: 2.80, freq: E4,      vel: 0.78, pan: -0.20, dur: 3.0 },
-      { sec: 3.45, freq: B4,      vel: 0.85, pan:  0.28, dur: 3.4 },
-      { sec: 4.10, freq: Csharp5, vel: 0.88, pan: -0.15, dur: 3.6 },
-      // Phrase 2 (D Major 9th arpeggio)
-      { sec: 5.20, freq: D3,      vel: 0.78, pan: -0.25, dur: 4.5 },
-      { sec: 5.85, freq: A3,      vel: 0.60, pan:  0.12, dur: 3.8 },
-      { sec: 6.50, freq: E4,      vel: 0.68, pan: -0.18, dur: 3.4 },
-      { sec: 7.15, freq: Fsharp4, vel: 0.76, pan:  0.22, dur: 3.2 },
-      { sec: 7.80, freq: A4,      vel: 0.84, pan: -0.24, dur: 3.4 },
-      { sec: 8.45, freq: E5,      vel: 0.90, pan:  0.30, dur: 3.6 },
-      { sec: 9.15, freq: Csharp5, vel: 0.82, pan: -0.12, dur: 3.4 },
-      // Phrase 3 (F# Minor 7th arpeggio)
-      { sec: 10.20, freq: Fsharp3, vel: 0.74, pan: -0.22, dur: 4.5 },
-      { sec: 10.85, freq: Csharp4, vel: 0.60, pan: 0.15, dur: 3.6 },
-      { sec: 11.50, freq: A4,      vel: 0.76, pan: -0.20, dur: 3.4 },
-      { sec: 12.15, freq: B4,      vel: 0.82, pan:  0.24, dur: 3.2 },
-      { sec: 12.80, freq: A4,      vel: 0.78, pan: -0.16, dur: 3.0 },
-      { sec: 13.45, freq: E4,      vel: 0.72, pan:  0.18, dur: 3.2 },
-      // Phrase 4 (E6 / G Major warm resolution)
-      { sec: 15.00, freq: G2,      vel: 0.80, pan: -0.28, dur: 4.8 },
-      { sec: 15.70, freq: D3,      vel: 0.62, pan:  0.14, dur: 4.2 },
-      { sec: 16.40, freq: B3,      vel: 0.70, pan: -0.18, dur: 3.8 },
-      { sec: 17.10, freq: Fsharp4, vel: 0.82, pan:  0.22, dur: 3.6 },
-      { sec: 17.85, freq: E4,      vel: 0.84, pan: -0.10, dur: 3.6 },
-      { sec: 18.60, freq: D4,      vel: 0.78, pan:  0.00, dur: 3.4 }
+    // =====================================================================
+    // 💧 C418 - "WET HANDS" (Exact Volume Alpha Arpeggiated Score + Melody)
+    // =====================================================================
+    // Bar 1 (0.0s - 6.0s): Dmaj9 Arpeggio (D3 - A3 - E4 - F#4 - A4 - C#5 - B4 - A4)
+    const bar1 = [
+      { sec: 0.20, freq: N.D3,      vel: 0.78, pan: -0.28, dur: 5.2, tone: 'bass' },
+      { sec: 0.80, freq: N.A3,      vel: 0.62, pan: -0.14, dur: 4.5, tone: 'chord' },
+      { sec: 1.40, freq: N.E4,      vel: 0.68, pan:  0.08, dur: 4.0, tone: 'chord' },
+      { sec: 2.00, freq: N.Fsharp4, vel: 0.74, pan:  0.18, dur: 3.8, tone: 'lead' },
+      { sec: 2.60, freq: N.A4,      vel: 0.82, pan: -0.12, dur: 3.4, tone: 'lead' },
+      { sec: 3.20, freq: N.Csharp5, vel: 0.90, pan:  0.26, dur: 3.2, tone: 'lead' },
+      { sec: 4.10, freq: N.B4,      vel: 0.84, pan: -0.18, dur: 2.6, tone: 'lead' },
+      { sec: 4.95, freq: N.A4,      vel: 0.78, pan:  0.12, dur: 2.6, tone: 'lead' }
     ];
-    wetArp.forEach(w => events.push({ ...w, sub: w.freq * 0.5 }));
+    // Bar 2 (6.0s - 12.0s): Amaj9 Arpeggio (A2 - E3 - B3 - C#4 - E4 - A4 - G#4 - E4)
+    const bar2 = [
+      { sec: 6.20,  freq: N.A2,      vel: 0.80, pan: -0.30, dur: 5.2, tone: 'bass' },
+      { sec: 6.80,  freq: N.E3,      vel: 0.62, pan: -0.12, dur: 4.5, tone: 'chord' },
+      { sec: 7.40,  freq: N.B3,      vel: 0.68, pan:  0.10, dur: 4.0, tone: 'chord' },
+      { sec: 8.00,  freq: N.Csharp4, vel: 0.74, pan:  0.20, dur: 3.8, tone: 'lead' },
+      { sec: 8.60,  freq: N.E4,      vel: 0.82, pan: -0.15, dur: 3.4, tone: 'lead' },
+      { sec: 9.20,  freq: N.A4,      vel: 0.90, pan:  0.24, dur: 3.2, tone: 'lead' },
+      { sec: 10.10, freq: N.Gsharp4, vel: 0.84, pan: -0.20, dur: 2.6, tone: 'lead' },
+      { sec: 10.95, freq: N.E4,      vel: 0.78, pan:  0.10, dur: 2.6, tone: 'lead' }
+    ];
+    // Bar 3 (12.0s - 18.0s): Bm7 -> F#m7 Counter-Melody
+    const bar3 = [
+      { sec: 12.20, freq: N.B2,      vel: 0.78, pan: -0.26, dur: 5.0, tone: 'bass' },
+      { sec: 12.80, freq: N.Fsharp3, vel: 0.62, pan: -0.10, dur: 4.4, tone: 'chord' },
+      { sec: 13.40, freq: N.A3,      vel: 0.66, pan:  0.12, dur: 4.0, tone: 'chord' },
+      { sec: 14.00, freq: N.D4,      vel: 0.82, pan:  0.22, dur: 3.4, tone: 'lead' },
+      { sec: 14.65, freq: N.E4,      vel: 0.86, pan: -0.18, dur: 3.2, tone: 'lead' },
+      { sec: 15.30, freq: N.Fsharp4, vel: 0.92, pan:  0.25, dur: 3.2, tone: 'lead' },
+      { sec: 16.20, freq: N.A4,      vel: 0.88, pan: -0.15, dur: 2.8, tone: 'lead' },
+      { sec: 17.05, freq: N.E4,      vel: 0.80, pan:  0.15, dur: 2.6, tone: 'lead' }
+    ];
+    // Bar 4 (18.0s - 24.0s): Dmaj7 -> E6 Warm Turnaround
+    const bar4 = [
+      { sec: 18.20, freq: N.D3,      vel: 0.78, pan: -0.25, dur: 5.2, tone: 'bass' },
+      { sec: 18.80, freq: N.A3,      vel: 0.62, pan: -0.08, dur: 4.5, tone: 'chord' },
+      { sec: 19.40, freq: N.Csharp4, vel: 0.72, pan:  0.14, dur: 4.0, tone: 'lead' },
+      { sec: 20.05, freq: N.Fsharp4, vel: 0.86, pan:  0.22, dur: 3.4, tone: 'lead' },
+      { sec: 20.80, freq: N.E4,      vel: 0.84, pan: -0.16, dur: 3.2, tone: 'lead' },
+      { sec: 21.60, freq: N.Csharp4, vel: 0.78, pan:  0.12, dur: 3.0, tone: 'lead' },
+      { sec: 22.40, freq: N.B3,      vel: 0.74, pan: -0.10, dur: 2.8, tone: 'chord' },
+      { sec: 23.15, freq: N.A3,      vel: 0.72, pan:  0.00, dur: 2.8, tone: 'chord' }
+    ];
+    [...bar1, ...bar2, ...bar3, ...bar4].forEach(n => pianoNotes.push(n));
   }
 
-  // Synthesize Felt Upright Piano Notes with Circular Wrap-Around
-  const attackSec = 0.042;
-  const detuneHz = 0.45;
+  // --- 1. RENDER WARM ANALOG SYNTH PAD CHORDS (SUBWOOFER LULLABY & SWEDEN) ---
+  padChords.forEach(pad => {
+    const startIdx = Math.floor(pad.sec * sr);
+    const padSamples = Math.floor(pad.dur * sr);
+    const attSamples = Math.floor(padSamples * 0.28);
+    const relSamples = Math.floor(padSamples * 0.32);
 
-  events.forEach(ev => {
+    pad.freqs.forEach((f, fIdx) => {
+      const pan = (fIdx % 2 === 0 ? -1 : 1) * (0.18 + fIdx * 0.08);
+      const gL = Math.cos((pan + 1) * Math.PI / 4) * pad.amp * 0.35;
+      const gR = Math.sin((pan + 1) * Math.PI / 4) * pad.amp * 0.35;
+      const pL = Math.random() * Math.PI * 2;
+      const pR = Math.random() * Math.PI * 2;
+
+      for (let i = 0; i < padSamples; i++) {
+        const cIdx = (startIdx + i) % numSamples;
+        const t = i / sr;
+
+        let env = 1.0;
+        if (i < attSamples) {
+          env = 0.5 * (1.0 - Math.cos(Math.PI * (i / attSamples)));
+        } else if (i > padSamples - relSamples) {
+          const rem = (padSamples - i) / relSamples;
+          env = 0.5 * (1.0 - Math.cos(Math.PI * Math.max(0, rem)));
+        }
+
+        // Warm detuned analog pad oscillator pair
+        const oscL = Math.sin(2 * Math.PI * (f - 0.32) * t + pL) + 0.25 * Math.sin(2 * Math.PI * f * 2.0 * t);
+        const oscR = Math.sin(2 * Math.PI * (f + 0.32) * t + pR) + 0.25 * Math.sin(2 * Math.PI * f * 2.0 * t);
+
+        mL[cIdx] += oscL * env * gL;
+        mR[cIdx] += oscR * env * gR;
+      }
+    });
+  });
+
+  // --- 2. RENDER INTIMATE FELT UPRIGHT PIANO NOTES WITH INHARMONICITY & KEY THUMP ---
+  pianoNotes.forEach(ev => {
     const startIdx = Math.floor(ev.sec * sr);
     const freq = ev.freq;
-    const subF = ev.sub || (freq * 0.5);
-    const decaySec = ev.dur || 3.4;
-    const noteSamples = Math.floor(sr * Math.min(BLOCK_SECONDS - 0.2, decaySec * 1.45));
-    const fadeOutSamples = Math.floor(sr * 0.30);
+    const isBass = ev.tone === 'bass';
+    const isLead = ev.tone === 'lead';
+
+    const attackSec = isBass ? 0.048 : (isLead ? 0.028 : 0.036);
+    const decaySec = ev.dur || 3.8;
+    const noteSamples = Math.floor(sr * Math.min(BLOCK_SECONDS - 0.2, decaySec * 1.38));
+    const fadeOutSamples = Math.floor(sr * 0.32);
+    const thumpSamples = Math.floor(sr * 0.016); // 16ms wooden felt hammer knock
 
     const gainL = Math.cos((ev.pan + 1) * Math.PI / 4) * ev.vel;
     const gainR = Math.sin((ev.pan + 1) * Math.PI / 4) * ev.vel;
 
+    // Real piano strings have slight inharmonicity (higher partials are slightly sharp)
+    const B = isBass ? 0.00018 : 0.00032;
+    const f1 = freq;
+    const f2 = freq * 2.0 * Math.sqrt(1 + B * 4);
+    const f3 = freq * 3.0 * Math.sqrt(1 + B * 9);
+    const fSub = freq * 0.5;
+
+    // 3-string unison chorus detuning (in Hz)
+    const detune = isBass ? 0.25 : 0.42;
+
     const p0 = Math.random() * Math.PI * 2;
     const p1 = Math.random() * Math.PI * 2;
+    const p2 = Math.random() * Math.PI * 2;
+    let thumpLp = 0;
 
     for (let i = 0; i < noteSamples; i++) {
       const cIdx = (startIdx + i) % numSamples;
       const t = i / sr;
 
+      // Raised-cosine S-curve felt hammer attack
       const attack = t < attackSec
         ? 0.5 * (1.0 - Math.cos(Math.PI * (t / attackSec)))
         : 1.0;
@@ -469,49 +589,83 @@ function synthesizeC418AmbientIntoBuffers(chL, chR, sr, mode, musicGainNorm) {
         tailWin = 0.5 * (1.0 - Math.cos(Math.PI * Math.max(0, rem)));
       }
 
-      const envMain = attack * Math.exp(-t / (decaySec * 0.45)) * tailWin;
-      const envSub  = attack * Math.exp(-t / (decaySec * 0.60)) * tailWin;
-      const envHarm = attack * Math.exp(-t / (decaySec * 0.22)) * tailWin;
+      // Dual-stage piano soundboard decay (initial bloom + long warm sustain)
+      const envMain = attack * (0.45 * Math.exp(-t / (decaySec * 0.22)) + 0.55 * Math.exp(-t / (decaySec * 0.62))) * tailWin;
+      const envSub  = attack * Math.exp(-t / (decaySec * 0.68)) * tailWin;
+      const envH2   = attack * Math.exp(-t / (decaySec * 0.26)) * tailWin;
+      const envH3   = attack * Math.exp(-t / (decaySec * 0.12)) * tailWin;
 
-      const fundL = Math.sin(2 * Math.PI * (freq - detuneHz * 0.5) * t + p0);
-      const fundR = Math.sin(2 * Math.PI * (freq + detuneHz * 0.5) * t + p1);
-      const subWave = Math.sin(2 * Math.PI * subF * t);
-      const harmWave = Math.sin(2 * Math.PI * (freq * 2.001) * t);
+      // 3-string unison fundamental (Left, Center, Right)
+      const sCenter = Math.sin(2 * Math.PI * f1 * t + p0);
+      const sLeft   = Math.sin(2 * Math.PI * (f1 - detune) * t + p1);
+      const sRight  = Math.sin(2 * Math.PI * (f1 + detune) * t + p2);
 
-      const sigL = (fundL * 0.56 * envMain + subWave * 0.32 * envSub + harmWave * 0.11 * envHarm);
-      const sigR = (fundR * 0.56 * envMain + subWave * 0.32 * envSub + harmWave * 0.11 * envHarm);
+      const subWave = Math.sin(2 * Math.PI * fSub * t);
+      const h2Wave  = Math.sin(2 * Math.PI * f2 * t);
+      const h3Wave  = Math.sin(2 * Math.PI * f3 * t);
+
+      // Soft wooden felt key-thump on the first 16ms
+      let hammerThump = 0;
+      if (i < thumpSamples) {
+        const thumpEnv = Math.sin((i / thumpSamples) * Math.PI);
+        thumpLp += 0.18 * ((Math.random() * 2 - 1) - thumpLp);
+        hammerThump = (thumpLp * 0.12 + Math.sin(2 * Math.PI * 115 * t) * 0.08) * thumpEnv;
+      }
+
+      const h2Weight = isLead ? 0.18 : 0.12;
+      const h3Weight = isLead ? 0.055 : 0.025;
+      const subWeight = isBass ? 0.42 : 0.24;
+
+      const sigL = ((sCenter * 0.38 + sLeft * 0.24) * envMain)
+        + (subWave * subWeight * envSub)
+        + (h2Wave * h2Weight * envH2)
+        + (h3Wave * h3Weight * envH3)
+        + hammerThump;
+
+      const sigR = ((sCenter * 0.38 + sRight * 0.24) * envMain)
+        + (subWave * subWeight * envSub)
+        + (h2Wave * h2Weight * envH2)
+        + (h3Wave * h3Weight * envH3)
+        + hammerThump;
 
       mL[cIdx] += sigL * gainL;
       mR[cIdx] += sigR * gainR;
     }
   });
 
-  // Circular Hall Reverb & Mellow Felt Low-Pass Filter (1950 Hz)
-  const tap1 = Math.floor(sr * 0.135);
-  const tap2 = Math.floor(sr * 0.295);
-  const tap3 = Math.floor(sr * 0.465);
-  const lpAlpha = (2 * Math.PI * 1950) / (sr + 2 * Math.PI * 1950);
+  // --- 3. CIRCULARLUSH CONCERT HALL REVERB & WARM FELT LOW-PASS (2150 Hz) ---
+  const tap1 = Math.floor(sr * 0.142);
+  const tap2 = Math.floor(sr * 0.310);
+  const tap3 = Math.floor(sr * 0.495);
+  const tap4 = Math.floor(sr * 0.720);
+  const lpAlpha = (2 * Math.PI * 2150) / (sr + 2 * Math.PI * 2150);
 
   let revL = 0, revR = 0;
   let filtL = 0, filtR = 0;
-  const masterMusicScale = musicGainNorm * 0.28;
+  const masterMusicScale = musicGainNorm * 0.32;
 
-  for (let i = 0; i < numSamples; i++) {
+  // Warmup pass across the circular seam so reverb tails wrap 100% seamlessly
+  const warmup = Math.floor(sr * 1.8);
+  for (let pass = 0; pass < numSamples + warmup; pass++) {
+    const i = pass % numSamples;
     const i1 = (i - tap1 + numSamples) % numSamples;
     const i2 = (i - tap2 + numSamples) % numSamples;
     const i3 = (i - tap3 + numSamples) % numSamples;
+    const i4 = (i - tap4 + numSamples) % numSamples;
 
-    const echoL = mR[i1] * 0.45 + mL[i2] * 0.32 + mR[i3] * 0.22;
-    const echoR = mL[i1] * 0.45 + mR[i2] * 0.32 + mL[i3] * 0.22;
+    const echoL = mR[i1] * 0.44 + mL[i2] * 0.30 + mR[i3] * 0.20 + mL[i4] * 0.14;
+    const echoR = mL[i1] * 0.44 + mR[i2] * 0.30 + mL[i3] * 0.20 + mR[i4] * 0.14;
 
-    revL += 0.22 * (echoL - revL);
-    revR += 0.22 * (echoR - revR);
+    revL += 0.20 * (echoL - revL);
+    revR += 0.20 * (echoR - revR);
 
-    filtL += lpAlpha * ((mL[i] + revL * 0.45) - filtL);
-    filtR += lpAlpha * ((mR[i] + revR * 0.45) - filtR);
+    filtL += lpAlpha * ((mL[i] + revL * 0.48) - filtL);
+    filtR += lpAlpha * ((mR[i] + revR * 0.48) - filtR);
 
-    chL[i] += filtL * masterMusicScale;
-    chR[i] += filtR * masterMusicScale;
+    if (pass >= warmup) {
+      chL[i] += filtL * masterMusicScale;
+      chR[i] += filtR * masterMusicScale;
+    }
   }
 }
 
@@ -876,8 +1030,10 @@ function generateSeamlessRainWavBlob(params) {
   }
 
   // --- LAYER IN NORMAL-SYSTEM C418 MINECRAFT AMBIENT PIANO ---
-  if (currentC418Mode && currentC418Mode !== 'off') {
-    synthesizeC418AmbientIntoBuffers(chL, chR, sr, currentC418Mode, currentC418Vol / 100);
+  const activeC418 = window.currentC418Mode || currentC418Mode;
+  const activeC418Vol = window.currentC418Vol || currentC418Vol;
+  if (activeC418 && activeC418 !== 'off') {
+    synthesizeC418AmbientIntoBuffers(chL, chR, sr, activeC418, activeC418Vol / 100);
   }
 
   // --- EMBEDDED LOCK-SCREEN THUNDER (PHYSICAL N-WAVE SYNTHESIS) ---
@@ -885,7 +1041,7 @@ function generateSeamlessRainWavBlob(params) {
     const eventsToBake = thunderMode === 'storm' ? 2 : 1;
     const thunderUserGain = (currentThunderVol / 100);
     for (let ev = 0; ev < eventsToBake; ev++) {
-      const eventOffsetSec = (ev === 0 ? 3.2 : 11.8) + (Math.random() * 1.4);
+      const eventOffsetSec = (ev === 0 ? 3.8 : 14.2) + (Math.random() * 1.4);
       const startSampleOffset = Math.floor(eventOffsetSec * sr);
       synthesizePhysicalThunderIntoBuffers(
         chL, chR, sr, startSampleOffset,
@@ -924,7 +1080,7 @@ function generateSeamlessRainWavBlob(params) {
   const pcmBuffer = new ArrayBuffer(singleChunkByteSize);
   const pcmView = new DataView(pcmBuffer);
   let offset = 0;
-  const warmGain = 1.65;
+  const warmGain = 1.58;
 
   for (let i = 0; i < numSamples; i++) {
     const sL = Math.tanh(chL[i] * warmGain) * 0.95;
@@ -1016,7 +1172,6 @@ rainPlayer.addEventListener('playing', () => {
 });
 
 rainPlayer.addEventListener('timeupdate', () => {
-  // Purely check alarms; let native rainPlayer.loop = true handle lock-screen looping
   if (typeof updateClockAndCheckAlarms === 'function') updateClockAndCheckAlarms();
 });
 
@@ -1332,17 +1487,13 @@ function scheduleNextThunder() {
 }
 
 // =========================================================================
-// 8. NORMAL-SYSTEM C418 MUSIC DOCK & THUNDER DOCK
+// 8. NORMAL-SYSTEM C418 MUSIC DOCK & THUNDER DOCK (WORKS WITH PRE-RENDERED HTML)
 // =========================================================================
 var c418VolDebounce = null;
 var thunderVolDebounce = null;
 
 function ensureC418MusicBarExists() {
-  if (!synthPanel || document.getElementById('c418ControlBar')) return;
-  const natureBarEl = synthPanel.querySelector('.nature-bar');
-  const bar = document.createElement('div');
-  bar.className = 'theme-bar';
-  bar.id = 'c418ControlBar';
+  if (!synthPanel) return;
 
   const trackTitles = {
     off: 'Rain Only',
@@ -1351,40 +1502,47 @@ function ensureC418MusicBarExists() {
     wethands: 'C418 - Wet Hands'
   };
 
-  bar.innerHTML = `
-    <div class="thunder-header-row">
-      <div class="thunder-title-badge">
-        <span>🎹 Minecraft C418 Music</span>
-        <span class="thunder-mode-sub" id="c418ModeDesc">(${trackTitles[currentC418Mode] || 'Subwoofer Lullaby'})</span>
+  let bar = document.getElementById('c418ControlBar');
+  if (!bar) {
+    const natureBarEl = synthPanel.querySelector('.nature-bar');
+    bar = document.createElement('div');
+    bar.className = 'theme-bar c418-dock';
+    bar.id = 'c418ControlBar';
+    bar.innerHTML = `
+      <div class="thunder-header-row">
+        <div class="thunder-title-badge">
+          <span>🎹 Minecraft C418 Music</span>
+          <span class="thunder-mode-sub" id="c418ModeDesc">(${trackTitles[currentC418Mode] || 'C418 - Sweden'})</span>
+        </div>
       </div>
-    </div>
 
-    <div class="thunder-grid-pills" id="c418PillsGroup">
-      <button type="button" class="thunder-pill-btn" data-c418="off">
-        <span class="t-icon">🔇</span><span>Off</span>
-      </button>
-      <button type="button" class="thunder-pill-btn" data-c418="lullaby">
-        <span class="t-icon">🟩</span><span>Lullaby</span>
-      </button>
-      <button type="button" class="thunder-pill-btn" data-c418="sweden">
-        <span class="t-icon">🏔️</span><span>Sweden</span>
-      </button>
-      <button type="button" class="thunder-pill-btn" data-c418="wethands">
-        <span class="t-icon">💧</span><span>Wet Hands</span>
-      </button>
-    </div>
+      <div class="thunder-grid-pills" id="c418PillsGroup">
+        <button type="button" class="thunder-pill-btn" data-c418="off">
+          <span class="t-icon">🔇</span><span>Off</span>
+        </button>
+        <button type="button" class="thunder-pill-btn" data-c418="lullaby">
+          <span class="t-icon">🟩</span><span>Lullaby</span>
+        </button>
+        <button type="button" class="thunder-pill-btn" data-c418="sweden">
+          <span class="t-icon">🏔️</span><span>Sweden</span>
+        </button>
+        <button type="button" class="thunder-pill-btn" data-c418="wethands">
+          <span class="t-icon">💧</span><span>Wet Hands</span>
+        </button>
+      </div>
 
-    <div class="thunder-vol-row ${currentC418Mode === 'off' ? 'hidden-row' : ''}" id="c418VolRow">
-      <span>🎵 Piano Mix Level</span>
-      <input type="range" id="c418VolSlider" min="10" max="100" step="5" value="${currentC418Vol}">
-      <span id="val-c418-vol" style="min-width:34px;text-align:right;font-weight:700;color:var(--status-active);">${currentC418Vol}%</span>
-    </div>
-  `;
+      <div class="thunder-vol-row ${currentC418Mode === 'off' ? 'hidden-row' : ''}" id="c418VolRow">
+        <span>🎵 Piano Mix Level</span>
+        <input type="range" id="c418VolSlider" min="10" max="100" step="5" value="${currentC418Vol}">
+        <span id="val-c418-vol" style="min-width:34px;text-align:right;font-weight:700;color:var(--status-active);">${currentC418Vol}%</span>
+      </div>
+    `;
 
-  if (natureBarEl && natureBarEl.parentNode) {
-    natureBarEl.parentNode.insertBefore(bar, natureBarEl.nextSibling);
-  } else {
-    synthPanel.appendChild(bar);
+    if (natureBarEl && natureBarEl.parentNode) {
+      natureBarEl.parentNode.insertBefore(bar, natureBarEl.nextSibling);
+    } else {
+      synthPanel.appendChild(bar);
+    }
   }
 
   const descEl = document.getElementById('c418ModeDesc');
@@ -1403,24 +1561,32 @@ function ensureC418MusicBarExists() {
     if (volRowEl) {
       volRowEl.classList.toggle('hidden-row', currentC418Mode === 'off');
     }
+    if (cVolSlider) cVolSlider.value = currentC418Vol;
+    if (cVolLabel) cVolLabel.textContent = `${currentC418Vol}%`;
   }
 
-  bar.addEventListener('click', (e) => {
-    const modeBtn = e.target.closest('[data-c418]');
-    if (!modeBtn) return;
-    triggerHaptic([35]);
-    currentC418Mode = modeBtn.getAttribute('data-c418') || 'off';
-    try { localStorage.setItem(STORAGE_KEYS.C418_MODE, currentC418Mode); } catch (err) {}
-    updateC418UI();
-    if (typeof rebuildRainTrackNow === 'function') rebuildRainTrackNow(true);
-    if (currentC418Mode !== 'off' && !isPlaying && powerBtn) {
-      powerBtn.click();
-    }
-  });
+  if (!bar.dataset.c418Bound) {
+    bar.dataset.c418Bound = 'true';
+    bar.addEventListener('click', (e) => {
+      const modeBtn = e.target.closest('[data-c418]');
+      if (!modeBtn) return;
+      triggerHaptic([35]);
+      currentC418Mode = modeBtn.getAttribute('data-c418') || 'off';
+      window.currentC418Mode = currentC418Mode;
+      try { localStorage.setItem(STORAGE_KEYS.C418_MODE, currentC418Mode); } catch (err) {}
+      updateC418UI();
+      if (typeof rebuildRainTrackNow === 'function') rebuildRainTrackNow(true);
+      if (currentC418Mode !== 'off' && !isPlaying && powerBtn) {
+        powerBtn.click();
+      }
+    });
+  }
 
-  if (cVolSlider) {
+  if (cVolSlider && !cVolSlider.dataset.c418Bound) {
+    cVolSlider.dataset.c418Bound = 'true';
     cVolSlider.addEventListener('input', () => {
       currentC418Vol = Number(cVolSlider.value);
+      window.currentC418Vol = currentC418Vol;
       if (cVolLabel) cVolLabel.textContent = `${currentC418Vol}%`;
       try { localStorage.setItem(STORAGE_KEYS.C418_VOL, String(currentC418Vol)); } catch (e) {}
 
@@ -1436,11 +1602,7 @@ function ensureC418MusicBarExists() {
 
 function ensureThunderBarExists() {
   ensureC418MusicBarExists();
-  if (!synthPanel || document.getElementById('thunderControlBar')) return;
-  const c418BarEl = document.getElementById('c418ControlBar') || synthPanel.querySelector('.nature-bar');
-  const bar = document.createElement('div');
-  bar.className = 'theme-bar';
-  bar.id = 'thunderControlBar';
+  if (!synthPanel) return;
 
   const modeDescriptions = {
     off: 'Silent Sky',
@@ -1449,43 +1611,50 @@ function ensureThunderBarExists() {
     storm: 'Close N-Wave'
   };
 
-  bar.innerHTML = `
-    <div class="thunder-header-row">
-      <div class="thunder-title-badge">
-        <span>⛈️ Lightning & Thunder</span>
-        <span class="thunder-mode-sub" id="thunderModeDesc">(${modeDescriptions[currentThunderMode] || 'Silent Sky'})</span>
+  let bar = document.getElementById('thunderControlBar');
+  if (!bar) {
+    const c418BarEl = document.getElementById('c418ControlBar') || synthPanel.querySelector('.nature-bar');
+    bar = document.createElement('div');
+    bar.className = 'theme-bar thunder-dock';
+    bar.id = 'thunderControlBar';
+    bar.innerHTML = `
+      <div class="thunder-header-row">
+        <div class="thunder-title-badge">
+          <span>⛈️ Lightning & Thunder</span>
+          <span class="thunder-mode-sub" id="thunderModeDesc">(${modeDescriptions[currentThunderMode] || 'Silent Sky'})</span>
+        </div>
+        <button type="button" class="thunder-strike-cta" id="manualThunderStrikeBtn" title="Trigger immediate lightning & thunderclap">
+          ⚡ Strike Now
+        </button>
       </div>
-      <button type="button" class="thunder-strike-cta" id="manualThunderStrikeBtn" title="Trigger immediate lightning & thunderclap">
-        ⚡ Strike Now
-      </button>
-    </div>
 
-    <div class="thunder-grid-pills" id="thunderPillsGroup">
-      <button type="button" class="thunder-pill-btn" data-thunder="off">
-        <span class="t-icon">🔇</span><span>Off</span>
-      </button>
-      <button type="button" class="thunder-pill-btn" data-thunder="distant">
-        <span class="t-icon">🕯️</span><span>Distant</span>
-      </button>
-      <button type="button" class="thunder-pill-btn" data-thunder="rolling">
-        <span class="t-icon">🌩️</span><span>Rolling</span>
-      </button>
-      <button type="button" class="thunder-pill-btn" data-thunder="storm">
-        <span class="t-icon">⛈️</span><span>Storm</span>
-      </button>
-    </div>
+      <div class="thunder-grid-pills" id="thunderPillsGroup">
+        <button type="button" class="thunder-pill-btn" data-thunder="off">
+          <span class="t-icon">🔇</span><span>Off</span>
+        </button>
+        <button type="button" class="thunder-pill-btn" data-thunder="distant">
+          <span class="t-icon">🕯️</span><span>Distant</span>
+        </button>
+        <button type="button" class="thunder-pill-btn" data-thunder="rolling">
+          <span class="t-icon">🌩️</span><span>Rolling</span>
+        </button>
+        <button type="button" class="thunder-pill-btn" data-thunder="storm">
+          <span class="t-icon">⛈️</span><span>Storm</span>
+        </button>
+      </div>
 
-    <div class="thunder-vol-row ${currentThunderMode === 'off' ? 'hidden-row' : ''}" id="thunderVolRow">
-      <span>🌩️ Thunder Intensity</span>
-      <input type="range" id="thunderVolSlider" min="10" max="100" step="5" value="${currentThunderVol}">
-      <span id="val-thunder-vol" style="min-width:34px;text-align:right;font-weight:700;color:var(--status-active);">${currentThunderVol}%</span>
-    </div>
-  `;
+      <div class="thunder-vol-row ${currentThunderMode === 'off' ? 'hidden-row' : ''}" id="thunderVolRow">
+        <span>🌩️ Thunder Intensity</span>
+        <input type="range" id="thunderVolSlider" min="10" max="100" step="5" value="${currentThunderVol}">
+        <span id="val-thunder-vol" style="min-width:34px;text-align:right;font-weight:700;color:var(--status-active);">${currentThunderVol}%</span>
+      </div>
+    `;
 
-  if (c418BarEl && c418BarEl.parentNode) {
-    c418BarEl.parentNode.insertBefore(bar, c418BarEl.nextSibling);
-  } else {
-    synthPanel.appendChild(bar);
+    if (c418BarEl && c418BarEl.parentNode) {
+      c418BarEl.parentNode.insertBefore(bar, c418BarEl.nextSibling);
+    } else {
+      synthPanel.appendChild(bar);
+    }
   }
 
   const descEl = document.getElementById('thunderModeDesc');
@@ -1504,39 +1673,47 @@ function ensureThunderBarExists() {
     if (volRowEl) {
       volRowEl.classList.toggle('hidden-row', currentThunderMode === 'off');
     }
+    if (tVolSlider) tVolSlider.value = currentThunderVol;
+    if (tVolLabel) tVolLabel.textContent = `${currentThunderVol}%`;
   }
 
-  bar.addEventListener('click', (e) => {
-    const modeBtn = e.target.closest('[data-thunder]');
-    if (modeBtn) {
-      triggerHaptic([35]);
-      currentThunderMode = modeBtn.getAttribute('data-thunder') || 'off';
-      try { localStorage.setItem(STORAGE_KEYS.THUNDER, currentThunderMode); } catch (err) {}
-      if (typeof saveSettingsToStorage === 'function') saveSettingsToStorage();
-      updateThunderUI();
-      if (typeof rebuildRainTrackNow === 'function') rebuildRainTrackNow(true);
+  if (!bar.dataset.thunderBound) {
+    bar.dataset.thunderBound = 'true';
+    bar.addEventListener('click', (e) => {
+      const modeBtn = e.target.closest('[data-thunder]');
+      if (modeBtn) {
+        triggerHaptic([35]);
+        currentThunderMode = modeBtn.getAttribute('data-thunder') || 'off';
+        window.currentThunderMode = currentThunderMode;
+        try { localStorage.setItem(STORAGE_KEYS.THUNDER, currentThunderMode); } catch (err) {}
+        if (typeof saveSettingsToStorage === 'function') saveSettingsToStorage();
+        updateThunderUI();
+        if (typeof rebuildRainTrackNow === 'function') rebuildRainTrackNow(true);
 
-      if (currentThunderMode !== 'off') {
+        if (currentThunderMode !== 'off') {
+          if (!isPlaying && powerBtn) powerBtn.click();
+          triggerThunderRumbleNow(true);
+          scheduleNextThunder();
+        } else {
+          clearTimeout(thunderAutoTimer);
+          if (thunderPlayer) thunderPlayer.pause();
+        }
+        return;
+      }
+
+      if (e.target.closest('#manualThunderStrikeBtn')) {
+        triggerHaptic([60, 40, 80]);
         if (!isPlaying && powerBtn) powerBtn.click();
         triggerThunderRumbleNow(true);
-        scheduleNextThunder();
-      } else {
-        clearTimeout(thunderAutoTimer);
-        if (thunderPlayer) thunderPlayer.pause();
       }
-      return;
-    }
+    });
+  }
 
-    if (e.target.closest('#manualThunderStrikeBtn')) {
-      triggerHaptic([60, 40, 80]);
-      if (!isPlaying && powerBtn) powerBtn.click();
-      triggerThunderRumbleNow(true);
-    }
-  });
-
-  if (tVolSlider) {
+  if (tVolSlider && !tVolSlider.dataset.thunderBound) {
+    tVolSlider.dataset.thunderBound = 'true';
     tVolSlider.addEventListener('input', () => {
       currentThunderVol = Number(tVolSlider.value);
+      window.currentThunderVol = currentThunderVol;
       if (tVolLabel) tVolLabel.textContent = `${currentThunderVol}%`;
       try { localStorage.setItem(STORAGE_KEYS.THUNDER_VOL, String(currentThunderVol)); } catch (e) {}
 
