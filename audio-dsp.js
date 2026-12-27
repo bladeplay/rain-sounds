@@ -293,10 +293,11 @@ injectMobileAccessibleBarStyles();
 // Direct audio streams of Daniel Rosenfeld's original recordings
 // Tip: To support offline PWA use, download these mp3s into your root directory and change paths to './sweden.mp3', etc.
 var C418_AUDIO_SOURCES = {
-  sweden:   'https://ia800504.us.archive.org/33/items/MinecraftVolumeAlpha/18%20Sweden.mp3',
-  lullaby:  'https://ia800504.us.archive.org/33/items/MinecraftVolumeAlpha/03%20Subwoofer%20Lullaby.mp3',
-  wethands: 'https://ia800504.us.archive.org/33/items/MinecraftVolumeAlpha/14%20Wet%20Hands.mp3'
+  sweden:   './sweden.mp3',
+  lullaby:  './lullaby.mp3',
+  wethands: './wethands.mp3'
 };
+
 
 function getTargetC418Volume() {
   const activeMode = window.currentC418Mode || currentC418Mode;
