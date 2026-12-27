@@ -331,6 +331,10 @@ injectMobileAccessibleBarStyles();
  * - Soft wooden key-bed felt thump on note onset
  * - Warm stereo analog synth pad layer (for Subwoofer Lullaby & Sweden)
  */
+// =========================================================================
+// 3. AUTHENTIC C418 "SWEDEN" IN D MAJOR (ORIGINAL MINECRAFT VOLUME ALPHA TIMBRE)
+// =========================================================================
+
 function synthesizeC418AmbientIntoBuffers(chL, chR, sr, mode, musicGainNorm) {
   if (!mode || mode === 'off' || musicGainNorm <= 0.01) return;
 
@@ -338,12 +342,12 @@ function synthesizeC418AmbientIntoBuffers(chL, chR, sr, mode, musicGainNorm) {
   const mL = new Float32Array(numSamples);
   const mR = new Float32Array(numSamples);
 
-  // Exact Equal-Temperament Pitch Table (A4 = 440 Hz)
+  // Exact Equal-Temperament Frequencies (A4 = 440 Hz)
   const N = {
-    F2: 87.31, Fsharp2: 92.50, G2: 98.00, Gsharp2: 103.83, A2: 110.00, B2: 123.47,
-    C3: 130.81, Csharp3: 138.59, D3: 146.83, E3: 164.81, F3: 174.61, Fsharp3: 185.00, G3: 196.00, Gsharp3: 207.65, A3: 220.00, B3: 246.94,
-    C4: 261.63, Csharp4: 277.18, D4: 293.66, E4: 329.63, F4: 349.23, Fsharp4: 369.99, G4: 392.00, Gsharp4: 415.30, A4: 440.00, B4: 493.88,
-    C5: 523.25, Csharp5: 554.37, D5: 587.33, E5: 659.25, Fsharp5: 739.99, G5: 783.99, A5: 880.00
+    D2: 73.42, E2: 82.41, Fsharp2: 92.50, G2: 98.00, A2: 110.00, B2: 123.47,
+    Csharp3: 138.59, D3: 146.83, E3: 164.81, Fsharp3: 185.00, G3: 196.00, A3: 220.00, B3: 246.94,
+    Csharp4: 277.18, D4: 293.66, E4: 329.63, Fsharp4: 369.99, G4: 392.00, A4: 440.00, B4: 493.88,
+    Csharp5: 554.37, D5: 587.33, E5: 659.25, Fsharp5: 739.99, G5: 783.99, A5: 880.00
   };
 
   const pianoNotes = [];
@@ -351,79 +355,249 @@ function synthesizeC418AmbientIntoBuffers(chL, chR, sr, mode, musicGainNorm) {
 
   if (mode === 'sweden') {
     // =====================================================================
-    // C418 - "SWEDEN" (Authentic 4-Bar Cycle: 6.0s per bar = 24.0s)
+    // 🏔️ C418 - "SWEDEN" (Original D Major, 38 BPM: 6.0s per bar = 24.0s cycle)
     // =====================================================================
-    // Bar 1 (0.0s - 6.0s): Dadd9/F# (Warm F#3 - A3 - D4 - E4 voicing)
+
+    // --- BAR 1 (0.0s - 6.0s): Dadd9/F# (F#2 bass -> rolled F#3, A3, D4, E4) ---
     pianoNotes.push(
-      { sec: 0.15, freq: N.D3,      vel: 0.72, pan: -0.25, dur: 5.6, tone: 'bass' },
-      { sec: 0.22, freq: N.Fsharp3, vel: 0.58, pan: -0.12, dur: 5.4, tone: 'chord' },
-      { sec: 0.29, freq: N.A3,      vel: 0.56, pan:  0.08, dur: 5.3, tone: 'chord' },
-      { sec: 0.36, freq: N.D4,      vel: 0.62, pan:  0.18, dur: 5.2, tone: 'chord' },
-      { sec: 0.44, freq: N.E4,      vel: 0.54, pan:  0.26, dur: 5.0, tone: 'chord' }
+      { sec: 0.15, freq: N.Fsharp2, vel: 0.72, pan: -0.32, dur: 5.6, tone: 'bass' },
+      { sec: 0.28, freq: N.Fsharp3, vel: 0.52, pan: -0.14, dur: 5.4, tone: 'chord' },
+      { sec: 0.38, freq: N.A3,      vel: 0.54, pan:  0.08, dur: 5.3, tone: 'chord' },
+      { sec: 0.48, freq: N.D4,      vel: 0.58, pan:  0.22, dur: 5.2, tone: 'chord' },
+      { sec: 0.58, freq: N.E4,      vel: 0.50, pan:  0.28, dur: 5.0, tone: 'chord' }
     );
-    // Sweden Phrase 1 Right-Hand Melody: A4 -> B4 -> C#5 -> F#4
+    // Sweden Phrase 1 Right-Hand Melody (starts after chord breathes):
     pianoNotes.push(
-      { sec: 1.50, freq: N.A4,      vel: 0.84, pan: -0.15, dur: 1.8, tone: 'lead' },
-      { sec: 2.55, freq: N.B4,      vel: 0.88, pan:  0.18, dur: 1.8, tone: 'lead' },
-      { sec: 3.60, freq: N.Csharp5, vel: 0.92, pan:  0.28, dur: 2.2, tone: 'lead' },
-      { sec: 4.65, freq: N.Fsharp4, vel: 0.80, pan: -0.10, dur: 3.2, tone: 'lead' }
+      { sec: 1.85, freq: N.A4,      vel: 0.82, pan: -0.12, dur: 1.8, tone: 'lead' },
+      { sec: 2.85, freq: N.B4,      vel: 0.86, pan:  0.18, dur: 1.8, tone: 'lead' },
+      { sec: 3.85, freq: N.Csharp5, vel: 0.92, pan:  0.26, dur: 2.2, tone: 'lead' },
+      { sec: 4.85, freq: N.Fsharp4, vel: 0.80, pan: -0.08, dur: 3.2, tone: 'lead' }
     );
 
-    // Bar 2 (6.0s - 12.0s): Gmaj7 / Em7(G bass) (G2 - G3 - B3 - E4)
+    // --- BAR 2 (6.0s - 12.0s): Gmaj7 (G2 bass -> G3, B3, D4, F#4) ---
     pianoNotes.push(
-      { sec: 6.10, freq: N.G2, vel: 0.78, pan: -0.28, dur: 5.7, tone: 'bass' },
-      { sec: 6.18, freq: N.G3, vel: 0.56, pan: -0.10, dur: 5.4, tone: 'chord' },
-      { sec: 6.26, freq: N.B3, vel: 0.60, pan:  0.14, dur: 5.3, tone: 'chord' },
-      { sec: 6.34, freq: N.E4, vel: 0.64, pan:  0.24, dur: 5.2, tone: 'chord' }
+      { sec: 6.15, freq: N.G2,      vel: 0.76, pan: -0.34, dur: 5.7, tone: 'bass' },
+      { sec: 6.28, freq: N.G3,      vel: 0.52, pan: -0.12, dur: 5.4, tone: 'chord' },
+      { sec: 6.38, freq: N.B3,      vel: 0.56, pan:  0.12, dur: 5.3, tone: 'chord' },
+      { sec: 6.48, freq: N.D4,      vel: 0.60, pan:  0.24, dur: 5.2, tone: 'chord' },
+      { sec: 6.58, freq: N.Fsharp4, vel: 0.54, pan:  0.18, dur: 5.0, tone: 'chord' }
     );
-    // Sweden Phrase 2 Right-Hand Melody: A4 -> B4 -> C#5 -> D5 -> A4
+    // Sweden Phrase 2 Right-Hand Melody:
     pianoNotes.push(
-      { sec: 7.35,  freq: N.A4,      vel: 0.84, pan: -0.18, dur: 1.6, tone: 'lead' },
-      { sec: 8.25,  freq: N.B4,      vel: 0.88, pan:  0.15, dur: 1.6, tone: 'lead' },
-      { sec: 9.15,  freq: N.Csharp5, vel: 0.90, pan: -0.12, dur: 1.8, tone: 'lead' },
-      { sec: 10.05, freq: N.D5,      vel: 0.95, pan:  0.26, dur: 2.4, tone: 'lead' },
-      { sec: 11.00, freq: N.A4,      vel: 0.82, pan:  0.05, dur: 3.0, tone: 'lead' }
-    );
-
-    // Bar 3 (12.0s - 18.0s): Bm7 (B2 - F#3 - A3 - D4)
-    pianoNotes.push(
-      { sec: 12.10, freq: N.B2,      vel: 0.75, pan: -0.24, dur: 5.6, tone: 'bass' },
-      { sec: 12.18, freq: N.Fsharp3, vel: 0.56, pan: -0.08, dur: 5.3, tone: 'chord' },
-      { sec: 12.26, freq: N.A3,      vel: 0.58, pan:  0.12, dur: 5.2, tone: 'chord' },
-      { sec: 12.34, freq: N.D4,      vel: 0.62, pan:  0.22, dur: 5.1, tone: 'chord' }
-    );
-    // Sweden Phrase 3 Right-Hand Melody: D5 -> C#5 -> A4 -> F#4 -> E4
-    pianoNotes.push(
-      { sec: 13.35, freq: N.D5,      vel: 0.92, pan:  0.22, dur: 1.7, tone: 'lead' },
-      { sec: 14.30, freq: N.Csharp5, vel: 0.86, pan: -0.16, dur: 1.7, tone: 'lead' },
-      { sec: 15.25, freq: N.A4,      vel: 0.84, pan:  0.14, dur: 1.8, tone: 'lead' },
-      { sec: 16.20, freq: N.Fsharp4, vel: 0.78, pan: -0.20, dur: 2.2, tone: 'lead' },
-      { sec: 17.10, freq: N.E4,      vel: 0.80, pan:  0.08, dur: 3.0, tone: 'lead' }
+      { sec: 7.40,  freq: N.A4,      vel: 0.82, pan: -0.16, dur: 1.6, tone: 'lead' },
+      { sec: 8.30,  freq: N.B4,      vel: 0.86, pan:  0.14, dur: 1.6, tone: 'lead' },
+      { sec: 9.20,  freq: N.Csharp5, vel: 0.88, pan: -0.10, dur: 1.8, tone: 'lead' },
+      { sec: 10.10, freq: N.D5,      vel: 0.94, pan:  0.28, dur: 2.4, tone: 'lead' },
+      { sec: 11.00, freq: N.A4,      vel: 0.80, pan:  0.06, dur: 3.0, tone: 'lead' }
     );
 
-    // Bar 4 (18.0s - 24.0s): A Major 6 / Asus4 resolution (A2 - E3 - A3 - C#4)
+    // --- BAR 3 (12.0s - 18.0s): Bm7 (B2 bass -> F#3, A3, D4) ---
     pianoNotes.push(
-      { sec: 18.10, freq: N.A2,      vel: 0.76, pan: -0.22, dur: 5.6, tone: 'bass' },
-      { sec: 18.18, freq: N.E3,      vel: 0.58, pan: -0.06, dur: 5.3, tone: 'chord' },
-      { sec: 18.26, freq: N.A3,      vel: 0.60, pan:  0.14, dur: 5.2, tone: 'chord' },
-      { sec: 18.34, freq: N.Csharp4, vel: 0.62, pan:  0.22, dur: 5.1, tone: 'chord' }
+      { sec: 12.15, freq: N.B2,      vel: 0.74, pan: -0.28, dur: 5.6, tone: 'bass' },
+      { sec: 12.28, freq: N.Fsharp3, vel: 0.54, pan: -0.08, dur: 5.3, tone: 'chord' },
+      { sec: 12.38, freq: N.A3,      vel: 0.56, pan:  0.14, dur: 5.2, tone: 'chord' },
+      { sec: 12.48, freq: N.D4,      vel: 0.60, pan:  0.24, dur: 5.1, tone: 'chord' }
     );
-    // Sweden Phrase 4 Gentle Turnaround: A4 -> F#4 -> D4 -> E4
+    // Sweden Phrase 3 Right-Hand Melody:
     pianoNotes.push(
-      { sec: 19.40, freq: N.A4,      vel: 0.85, pan: -0.14, dur: 1.8, tone: 'lead' },
-      { sec: 20.45, freq: N.Fsharp4, vel: 0.80, pan:  0.18, dur: 1.8, tone: 'lead' },
-      { sec: 21.50, freq: N.D4,      vel: 0.76, pan: -0.12, dur: 2.2, tone: 'lead' },
-      { sec: 22.55, freq: N.E4,      vel: 0.78, pan:  0.00, dur: 3.2, tone: 'lead' }
+      { sec: 13.40, freq: N.D5,      vel: 0.90, pan:  0.24, dur: 1.7, tone: 'lead' },
+      { sec: 14.30, freq: N.Csharp5, vel: 0.84, pan: -0.14, dur: 1.7, tone: 'lead' },
+      { sec: 15.20, freq: N.A4,      vel: 0.82, pan:  0.12, dur: 1.8, tone: 'lead' },
+      { sec: 16.15, freq: N.Fsharp4, vel: 0.78, pan: -0.18, dur: 2.2, tone: 'lead' },
+      { sec: 17.05, freq: N.E4,      vel: 0.78, pan:  0.06, dur: 3.0, tone: 'lead' }
     );
 
-    // Subtle warm string/pad swell in the second half (like the original track)
+    // --- BAR 4 (18.0s - 24.0s): A6 / Asus4 resolution (A2 bass -> E3, A3, C#4) ---
+    pianoNotes.push(
+      { sec: 18.15, freq: N.A2,      vel: 0.75, pan: -0.26, dur: 5.6, tone: 'bass' },
+      { sec: 18.28, freq: N.E3,      vel: 0.56, pan: -0.06, dur: 5.3, tone: 'chord' },
+      { sec: 18.38, freq: N.A3,      vel: 0.58, pan:  0.12, dur: 5.2, tone: 'chord' },
+      { sec: 18.48, freq: N.Csharp4, vel: 0.60, pan:  0.22, dur: 5.1, tone: 'chord' }
+    );
+    // Sweden Phrase 4 Gentle Turnaround:
+    pianoNotes.push(
+      { sec: 19.45, freq: N.A4,      vel: 0.84, pan: -0.12, dur: 1.8, tone: 'lead' },
+      { sec: 20.45, freq: N.Fsharp4, vel: 0.78, pan:  0.16, dur: 1.8, tone: 'lead' },
+      { sec: 21.45, freq: N.D4,      vel: 0.74, pan: -0.10, dur: 2.2, tone: 'lead' },
+      { sec: 22.45, freq: N.E4,      vel: 0.76, pan:  0.02, dur: 3.2, tone: 'lead' }
+    );
+
+    // Warm analog string swell entering in second half (Bars 2-4)
     padChords.push(
       { sec: 6.0,  dur: 6.0, freqs: [N.G3, N.B3, N.D4], amp: 0.22 },
       { sec: 12.0, dur: 6.0, freqs: [N.Fsharp3, N.B3, N.D4], amp: 0.24 },
       { sec: 18.0, dur: 6.0, freqs: [N.E3, N.A3, N.Csharp4], amp: 0.22 }
     );
+  }
 
-  } else if (mode === 'lullaby') {
+  // --- 1. RENDER WARM SUBWOOFER/SWEDEN STRINGS PAD ---
+  padChords.forEach(pad => {
+    const startIdx = Math.floor(pad.sec * sr);
+    const padSamples = Math.floor(pad.dur * sr);
+    const attSamples = Math.floor(padSamples * 0.32);
+    const relSamples = Math.floor(padSamples * 0.32);
+
+    pad.freqs.forEach((f, fIdx) => {
+      const pan = (fIdx % 2 === 0 ? -1 : 1) * (0.20 + fIdx * 0.08);
+      const gL = Math.cos((pan + 1) * Math.PI / 4) * pad.amp * 0.32;
+      const gR = Math.sin((pan + 1) * Math.PI / 4) * pad.amp * 0.32;
+      const pL = Math.random() * Math.PI * 2;
+      const pR = Math.random() * Math.PI * 2;
+
+      for (let i = 0; i < padSamples; i++) {
+        const cIdx = (startIdx + i) % numSamples;
+        const t = i / sr;
+        let env = 1.0;
+        if (i < attSamples) {
+          env = 0.5 * (1.0 - Math.cos(Math.PI * (i / attSamples)));
+        } else if (i > padSamples - relSamples) {
+          const rem = (padSamples - i) / relSamples;
+          env = 0.5 * (1.0 - Math.cos(Math.PI * Math.max(0, rem)));
+        }
+        const oscL = Math.sin(2 * Math.PI * (f - 0.22) * t + pL) + 0.18 * Math.sin(2 * Math.PI * f * 2.0 * t);
+        const oscR = Math.sin(2 * Math.PI * (f + 0.22) * t + pR) + 0.18 * Math.sin(2 * Math.PI * f * 2.0 * t);
+        mL[cIdx] += oscL * env * gL;
+        mR[cIdx] += oscR * env * gR;
+      }
+    });
+  });
+
+  // --- 2. RENDER ACOUSTIC FELT UPRIGHT PIANO (LOW-PASS FELTED DAMPER & TRANSIENT THUMP) ---
+  pianoNotes.forEach(ev => {
+    const startIdx = Math.floor(ev.sec * sr);
+    const freq = ev.freq;
+    const isBass = ev.tone === 'bass';
+    const isLead = ev.tone === 'lead';
+
+    const attackSec = isBass ? 0.045 : (isLead ? 0.024 : 0.032);
+    const decaySec = ev.dur || 3.8;
+    const noteSamples = Math.floor(sr * Math.min(BLOCK_SECONDS - 0.2, decaySec * 1.35));
+    const fadeOutSamples = Math.floor(sr * 0.32);
+    const thumpSamples = Math.floor(sr * 0.022); // 22ms soft felt hammer transient
+
+    const gainL = Math.cos((ev.pan + 1) * Math.PI / 4) * ev.vel;
+    const gainR = Math.sin((ev.pan + 1) * Math.PI / 4) * ev.vel;
+
+    // String Inharmonicity coefficient (stiff felt upright strings)
+    const B = isBass ? 0.00015 : 0.00028;
+    const f1 = freq;
+    const f2 = freq * 2.0 * Math.sqrt(1 + B * 4);
+    const f3 = freq * 3.0 * Math.sqrt(1 + B * 9);
+    const fSub = freq * 0.5;
+
+    // Natural 3-string acoustic unison chorus
+    const detune = isBass ? 0.20 : 0.35;
+    const p0 = Math.random() * Math.PI * 2;
+    const p1 = Math.random() * Math.PI * 2;
+    const p2 = Math.random() * Math.PI * 2;
+
+    // Felt damper closes down rapidly: 880 Hz initial -> 240 Hz warm tail
+    const initCutoff = isLead ? 1250 : 880;
+    const endCutoff = isBass ? 180 : 260;
+
+    let lpL = 0, lpR = 0;
+    let thumpLp = 0;
+
+    for (let i = 0; i < noteSamples; i++) {
+      const cIdx = (startIdx + i) % numSamples;
+      const t = i / sr;
+
+      // S-Curve Felt Hammer Attack
+      const attack = t < attackSec
+        ? 0.5 * (1.0 - Math.cos(Math.PI * (t / attackSec)))
+        : 1.0;
+
+      let tailWin = 1.0;
+      if (i > noteSamples - fadeOutSamples) {
+        const rem = (noteSamples - i) / fadeOutSamples;
+        tailWin = 0.5 * (1.0 - Math.cos(Math.PI * Math.max(0, rem)));
+      }
+
+      // Dual-stage piano soundboard decay
+      const envMain = attack * (0.42 * Math.exp(-t / (decaySec * 0.22)) + 0.58 * Math.exp(-t / (decaySec * 0.65))) * tailWin;
+      const envSub  = attack * Math.exp(-t / (decaySec * 0.72)) * tailWin;
+      const envH2   = attack * Math.exp(-t / (decaySec * 0.28)) * tailWin;
+      const envH3   = attack * Math.exp(-t / (decaySec * 0.12)) * tailWin;
+
+      // 3-String Unison Oscillators
+      const sCenter = Math.sin(2 * Math.PI * f1 * t + p0);
+      const sLeft   = Math.sin(2 * Math.PI * (f1 - detune) * t + p1);
+      const sRight  = Math.sin(2 * Math.PI * (f1 + detune) * t + p2);
+      const subWave = Math.sin(2 * Math.PI * fSub * t);
+      const h2Wave  = Math.sin(2 * Math.PI * f2 * t);
+      const h3Wave  = Math.sin(2 * Math.PI * f3 * t);
+
+      // Mechanical wooden keybed felt knock
+      let hammerThump = 0;
+      if (i < thumpSamples) {
+        const thumpEnv = Math.sin((i / thumpSamples) * Math.PI);
+        thumpLp += 0.22 * ((Math.random() * 2 - 1) - thumpLp);
+        hammerThump = (thumpLp * 0.14 + Math.sin(2 * Math.PI * 110 * t) * 0.08) * thumpEnv;
+      }
+
+      const h2Weight = isLead ? 0.16 : 0.10;
+      const h3Weight = isLead ? 0.04 : 0.015;
+      const subWeight = isBass ? 0.44 : 0.20;
+
+      const rawL = ((sCenter * 0.38 + sLeft * 0.24) * envMain)
+        + (subWave * subWeight * envSub)
+        + (h2Wave * h2Weight * envH2)
+        + (h3Wave * h3Weight * envH3)
+        + hammerThump;
+
+      const rawR = ((sCenter * 0.38 + sRight * 0.24) * envMain)
+        + (subWave * subWeight * envSub)
+        + (h2Wave * h2Weight * envH2)
+        + (h3Wave * h3Weight * envH3)
+        + hammerThump;
+
+      // Dynamic low-pass filter simulates felt strip absorbing high partials over time
+      const currCutoff = endCutoff + (initCutoff - endCutoff) * Math.exp(-t / 0.65);
+      const lpAlpha = (2 * Math.PI * currCutoff) / (sr + 2 * Math.PI * currCutoff);
+
+      lpL += lpAlpha * (rawL - lpL);
+      lpR += lpAlpha * (rawR - lpR);
+
+      mL[cIdx] += lpL * gainL;
+      mR[cIdx] += lpR * gainR;
+    }
+  });
+
+  // --- 3. MINECRAFT DARK HALL REVERB (1400 Hz LPF + WIDE DIFFUSED DELAYS) ---
+  const tap1 = Math.floor(sr * 0.155);
+  const tap2 = Math.floor(sr * 0.340);
+  const tap3 = Math.floor(sr * 0.540);
+  const tap4 = Math.floor(sr * 0.780);
+
+  const lpAlpha = (2 * Math.PI * 1400) / (sr + 2 * Math.PI * 1400);
+  let revL = 0, revR = 0;
+  let filtL = 0, filtR = 0;
+  const masterMusicScale = musicGainNorm * 0.34;
+
+  const warmup = Math.floor(sr * 2.0);
+  for (let pass = 0; pass < numSamples + warmup; pass++) {
+    const i = pass % numSamples;
+    const i1 = (i - tap1 + numSamples) % numSamples;
+    const i2 = (i - tap2 + numSamples) % numSamples;
+    const i3 = (i - tap3 + numSamples) % numSamples;
+    const i4 = (i - tap4 + numSamples) % numSamples;
+
+    const echoL = mR[i1] * 0.44 + mL[i2] * 0.32 + mR[i3] * 0.22 + mL[i4] * 0.14;
+    const echoR = mL[i1] * 0.44 + mR[i2] * 0.32 + mL[i3] * 0.22 + mR[i4] * 0.14;
+
+    revL += 0.18 * (echoL - revL);
+    revR += 0.18 * (echoR - revR);
+
+    filtL += lpAlpha * ((mL[i] + revL * 0.52) - filtL);
+    filtR += lpAlpha * ((mR[i] + revR * 0.52) - filtR);
+
+    if (pass >= warmup) {
+      chL[i] += filtL * masterMusicScale;
+      chR[i] += filtR * masterMusicScale;
+    }
+  }
+}
+ else if (mode === 'lullaby') {
     // =====================================================================
     // C418 - "SUBWOOFER LULLABY" (Authentic 8th-Note Ostinato + Lead)
     // =====================================================================
