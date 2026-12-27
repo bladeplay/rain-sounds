@@ -160,7 +160,11 @@
 :root:not([data-theme="capri"]):not([data-theme="oled"]):not([data-theme="canopy"]):not([data-theme="sand"]) .nature-bar,
 [data-theme="midnight"] .nature-bar,
 :root:not([data-theme="capri"]):not([data-theme="oled"]):not([data-theme="canopy"]):not([data-theme="sand"]) .theme-bar,
-[data-theme="midnight"] .theme-bar {
+[data-theme="midnight"] .theme-bar,
+:root:not([data-theme="capri"]):not([data-theme="oled"]):not([data-theme="canopy"]):not([data-theme="sand"]) .c418-dock,
+[data-theme="midnight"] .c418-dock,
+:root:not([data-theme="capri"]):not([data-theme="oled"]):not([data-theme="canopy"]):not([data-theme="sand"]) .thunder-dock,
+[data-theme="midnight"] .thunder-dock {
   border: 2px solid #111114;
   box-shadow:
     inset 2px 2px 0px #0c0c0f,
@@ -175,6 +179,8 @@
 [data-theme="midnight"] .surface-btn,
 :root:not([data-theme="capri"]):not([data-theme="oled"]):not([data-theme="canopy"]):not([data-theme="sand"]) .theme-pill,
 [data-theme="midnight"] .theme-pill,
+:root:not([data-theme="capri"]):not([data-theme="oled"]):not([data-theme="canopy"]):not([data-theme="sand"]) .thunder-pill-btn,
+[data-theme="midnight"] .thunder-pill-btn,
 :root:not([data-theme="capri"]):not([data-theme="oled"]):not([data-theme="canopy"]):not([data-theme="sand"]) .action-btn,
 [data-theme="midnight"] .action-btn,
 :root:not([data-theme="capri"]):not([data-theme="oled"]):not([data-theme="canopy"]):not([data-theme="sand"]) .mini-btn,
@@ -196,7 +202,9 @@
 :root:not([data-theme="capri"]):not([data-theme="oled"]):not([data-theme="canopy"]):not([data-theme="sand"]) .surface-btn.selected,
 [data-theme="midnight"] .surface-btn.selected,
 :root:not([data-theme="capri"]):not([data-theme="oled"]):not([data-theme="canopy"]):not([data-theme="sand"]) .theme-pill.active,
-[data-theme="midnight"] .theme-pill.active {
+[data-theme="midnight"] .theme-pill.active,
+:root:not([data-theme="capri"]):not([data-theme="oled"]):not([data-theme="canopy"]):not([data-theme="sand"]) .thunder-pill-btn.active,
+[data-theme="midnight"] .thunder-pill-btn.active {
   box-shadow:
     inset 2px 2px 0px #0d0d10,
     inset -1px -1px 0px #5bb338;
@@ -271,6 +279,17 @@ html, body {
   width: 100%;
   height: 100%;
   z-index: 1;
+  pointer-events: none;
+}
+
+/* Off-screen lock-screen-safe audio anchor styling */
+.hardware-audio-anchor {
+  position: fixed;
+  top: -9999px;
+  left: -9999px;
+  width: 1px;
+  height: 1px;
+  opacity: 0.01;
   pointer-events: none;
 }
 
@@ -922,7 +941,7 @@ select {
 }
 
 /* =========================================================================
-   9. NATURE BAR & SLIDER CONTROLS
+   9. NATURE BAR, C418 AMBIENT MUSIC DOCK, THUNDER DOCK & SLIDER CONTROLS
    ========================================================================= */
 .nature-bar {
   background: var(--card-bg);
@@ -991,6 +1010,133 @@ select {
   background: rgba(52, 211, 153, 0.16);
   border-color: var(--status-active);
   color: var(--status-active);
+}
+
+/* C418 Music Dock & Thunder Dock */
+.c418-dock,
+.thunder-dock {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--card-radius);
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  margin-bottom: 10px;
+}
+
+.thunder-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+}
+
+.thunder-title-badge {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.thunder-mode-sub {
+  font-size: 0.62rem;
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.thunder-strike-cta {
+  min-height: 34px;
+  padding: 5px 12px;
+  border-radius: var(--btn-radius);
+  font-size: 0.68rem;
+  font-weight: 700;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent);
+  color: var(--text-main);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  transition: transform 0.12s ease, background 0.2s ease;
+}
+
+.thunder-strike-cta:active {
+  transform: scale(0.95);
+}
+
+.thunder-grid-pills {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  width: 100%;
+}
+
+.thunder-pill-btn {
+  min-height: 40px;
+  padding: 6px 4px;
+  border-radius: var(--btn-radius);
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-muted);
+  font-size: 0.68rem;
+  font-weight: 600;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.thunder-pill-btn .t-icon {
+  font-size: 0.90rem;
+  line-height: 1;
+}
+
+.thunder-pill-btn.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--text-main);
+  font-weight: 700;
+  box-shadow: 0 0 12px var(--accent-glow);
+}
+
+.thunder-vol-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding-top: 5px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  font-size: 0.66rem;
+  color: var(--text-muted);
+}
+
+.thunder-vol-row.hidden-row {
+  display: none;
+}
+
+.thunder-vol-row input[type="range"] {
+  flex: 1;
+}
+
+@media (max-width: 540px) {
+  .thunder-grid-pills {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 7px;
+  }
+  .thunder-pill-btn {
+    min-height: 42px;
+    flex-direction: row;
+    gap: 6px;
+    font-size: 0.72rem;
+  }
 }
 
 .control-group {
@@ -1100,7 +1246,9 @@ input[type="range"]::-webkit-slider-thumb {
 
   .section-label,
   .locations-grid,
-  .surface-section {
+  .surface-section,
+  .c418-dock,
+  .thunder-dock {
     grid-column: 1;
     margin-bottom: 0;
   }
@@ -1111,8 +1259,8 @@ input[type="range"]::-webkit-slider-thumb {
   }
 
   .loc-btn {
-    padding: 22px 10px;
-    font-size: 0.78rem;
+    padding: 18px 10px;
+    font-size: 0.76rem;
     border-radius: var(--card-radius);
   }
 
@@ -1126,7 +1274,7 @@ input[type="range"]::-webkit-slider-thumb {
 
   .alarm-card {
     grid-column: 3;
-    grid-row: 3 / span 8;
+    grid-row: 3 / span 9;
     margin-bottom: 0;
     height: 100%;
     display: flex;
