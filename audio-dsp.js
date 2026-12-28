@@ -153,12 +153,27 @@ var isMaxVolPreview = false;
 // Primary DOM Cache
 var powerBtn = document.getElementById('powerBtn');
 var synthPanel = document.getElementById('synthPanel');
+var natureToggleBtn = document.getElementById('natureToggleBtn');
+var statusDot = document.getElementById('statusDot');
+var phaseLabel = document.getElementById('phaseLabel');
+var dimModeBtn = document.getElementById('dimModeBtn');
+var surfacesGridEl = document.getElementById('surfacesGrid');
+var surfaceContextHintEl = document.getElementById('surfaceContextHint');
+var dropletControlGroupEl = document.getElementById('dropletControlGroup');
+
 var masterSlider = document.getElementById('masterVol');
 var bedSlider = document.getElementById('bedVol');
 var toneSlider = document.getElementById('rainTone');
 var foliageSlider = document.getElementById('foliageVol');
 var distanceSlider = document.getElementById('distanceSlider');
 var depthSlider = document.getElementById('depthVol');
+
+// Global Haptic Helper (Used by all modules)
+function triggerHaptic(pattern = [60]) {
+  if ('vibrate' in navigator) {
+    try { navigator.vibrate(pattern); } catch (e) {}
+  }
+}
 
 // Injected CSS override: Guarantees sliders are fully touchable & draggable
 (function injectSliderTouchFix() {
@@ -240,7 +255,9 @@ async function syncC418PlayerState() {
 
   if (c418Player.paused) {
     const p = c418Player.play();
-    if (p !== undefined) p.catch(() => {});
+    if (p !== undefined) {
+      p.catch(() => {});
+    }
   }
 }
 
@@ -372,7 +389,7 @@ function generateSeamlessRainWavBlob(params = {}) {
     }
   }
 
-  // Droplet Grains
+  // Droplet Patter Synthesis
   if (foliageNorm > 0.01) {
     const numDrops = Math.floor(2200 * foliageNorm);
     const patterBase = locKey === 'window' ? 1450 : (locKey === 'roof' ? 680 : 950);
@@ -418,7 +435,6 @@ function generateSeamlessRainWavBlob(params = {}) {
     chR[i] += revLpR * verbMix;
   }
 
-  // Baked Thunder Check
   if (thunderMode !== 'off' && typeof synthesizePhysicalThunderIntoBuffers === 'function') {
     const eventsToBake = thunderMode === 'storm' ? 2 : 1;
     const thunderUserGain = (currentThunderVol / 100);
@@ -432,7 +448,6 @@ function generateSeamlessRainWavBlob(params = {}) {
     }
   }
 
-  // 16-bit PCM WAV Formatting
   const numChannels = 2, blockAlign = 4;
   const singleChunkByteSize = numSamples * blockAlign;
   const totalDataByteSize = singleChunkByteSize * CHAIN_BLOCKS;
@@ -724,136 +739,8 @@ function scheduleNextThunder() {
 }
 
 // =========================================================================
-// 8. UNIFIED SELF-CONTAINED SLIDER & CONTROL BINDER
+// 8. C418 MUSIC DOCK, THUNDER DOCK & AUDIO OUTPUT SELECTOR
 // =========================================================================
-var rainRebuildDebounceTimer = null;
-
-function bindAllSlidersAndControls() {
-  masterSlider = document.getElementById('masterVol');
-  bedSlider = document.getElementById('bedVol');
-  toneSlider = document.getElementById('rainTone');
-  foliageSlider = document.getElementById('foliageVol');
-  distanceSlider = document.getElementById('distanceSlider');
-  depthSlider = document.getElementById('depthVol');
-
-  const valMaster = document.getElementById('val-master');
-  const valBed = document.getElementById('val-bed');
-  const valTone = document.getElementById('val-tone');
-  const valFoliage = document.getElementById('val-foliage');
-  const valDistance = document.getElementById('val-distance');
-  const valDepth = document.getElementById('val-depth');
-
-  function scheduleRainRebuild() {
-    clearTimeout(rainRebuildDebounceTimer);
-    rainRebuildDebounceTimer = setTimeout(() => {
-      if (isPlaying) {
-        rebuildRainTrackNow(true);
-      }
-    }, 220);
-  }
-
-  // 1. Master Volume
-  if (masterSlider && !masterSlider.dataset.gnrBound) {
-    masterSlider.dataset.gnrBound = 'true';
-    const updateMaster = () => {
-      const val = masterSlider.value;
-      if (valMaster) valMaster.textContent = `${val}%`;
-      if (rainPlayer) rainPlayer.volume = getTargetRainVolume();
-      if (c418Player && !c418Player.paused) c418Player.volume = getTargetC418Volume();
-    };
-    masterSlider.addEventListener('input', updateMaster);
-    masterSlider.addEventListener('change', updateMaster);
-    updateMaster();
-  }
-
-  // 2. Continuous Rain Wash (Bed)
-  if (bedSlider && !bedSlider.dataset.gnrBound) {
-    bedSlider.dataset.gnrBound = 'true';
-    const updateBed = () => {
-      if (valBed) valBed.textContent = `${bedSlider.value}%`;
-      scheduleRainRebuild();
-    };
-    bedSlider.addEventListener('input', updateBed);
-    bedSlider.addEventListener('change', updateBed);
-    if (valBed) valBed.textContent = `${bedSlider.value}%`;
-  }
-
-  // 3. Surface Tone
-  if (toneSlider && !toneSlider.dataset.gnrBound) {
-    toneSlider.dataset.gnrBound = 'true';
-    const updateTone = () => {
-      if (valTone) valTone.textContent = `${toneSlider.value} Hz`;
-      scheduleRainRebuild();
-    };
-    toneSlider.addEventListener('input', updateTone);
-    toneSlider.addEventListener('change', updateTone);
-    if (valTone) valTone.textContent = `${toneSlider.value} Hz`;
-  }
-
-  // 4. Surface Droplets & Patter
-  if (foliageSlider && !foliageSlider.dataset.gnrBound) {
-    foliageSlider.dataset.gnrBound = 'true';
-    const updateFoliage = () => {
-      if (valFoliage) valFoliage.textContent = `${foliageSlider.value}%`;
-      scheduleRainRebuild();
-    };
-    foliageSlider.addEventListener('input', updateFoliage);
-    foliageSlider.addEventListener('change', updateFoliage);
-    if (valFoliage) valFoliage.textContent = `${foliageSlider.value}%`;
-  }
-
-  // 5. Environmental Distance
-  if (distanceSlider && !distanceSlider.dataset.gnrBound) {
-    distanceSlider.dataset.gnrBound = 'true';
-    const updateDistance = () => {
-      if (valDistance) valDistance.textContent = `${distanceSlider.value}%`;
-      scheduleRainRebuild();
-    };
-    distanceSlider.addEventListener('input', updateDistance);
-    distanceSlider.addEventListener('change', updateDistance);
-    if (valDistance) valDistance.textContent = `${distanceSlider.value}%`;
-  }
-
-  // 6. Ground & Air Depth
-  if (depthSlider && !depthSlider.dataset.gnrBound) {
-    depthSlider.dataset.gnrBound = 'true';
-    const updateDepth = () => {
-      if (valDepth) valDepth.textContent = `${depthSlider.value}%`;
-      scheduleRainRebuild();
-    };
-    depthSlider.addEventListener('input', updateDepth);
-    depthSlider.addEventListener('change', updateDepth);
-    if (valDepth) valDepth.textContent = `${depthSlider.value}%`;
-  }
-
-  // 7. C418 & Thunder Docks
-  ensureC418MusicBarExists();
-  ensureThunderBarExists();
-  ensureAudioOutputBarExists();
-
-  // 8. Bulletproof #powerBtn handler
-  powerBtn = powerBtn || document.getElementById('powerBtn');
-  if (powerBtn && !powerBtn.dataset.gnrMainBound) {
-    powerBtn.dataset.gnrMainBound = 'true';
-    powerBtn.addEventListener('click', () => {
-      triggerHaptic([40]);
-      if (isPlaying) {
-        isPlaying = false;
-        powerBtn.classList.remove('active');
-        powerBtn.textContent = '▶ Start';
-        if (rainPlayer) rainPlayer.pause();
-        if (c418Player) c418Player.pause();
-        if (thunderPlayer) thunderPlayer.pause();
-      } else {
-        isPlaying = true;
-        powerBtn.classList.add('active');
-        powerBtn.textContent = '⏸ Pause';
-        ensureRainPlaying();
-      }
-    });
-  }
-}
-
 function ensureC418MusicBarExists() {
   const trackTitles = {
     off: 'Rain Only',
@@ -915,6 +802,7 @@ function ensureC418MusicBarExists() {
 }
 
 function ensureThunderBarExists() {
+  ensureC418MusicBarExists();
   const modeDescriptions = {
     off: 'Silent Sky',
     distant: 'Horizon Roll',
@@ -1056,7 +944,154 @@ function ensureAudioOutputBarExists() {
   refreshAudioOutputs(false);
 }
 
-// --- 9. BOOTSTRAP ATTACHMENT ---
+// =========================================================================
+// 9. CONFLICT-FREE SLIDER & START BUTTON BINDER
+// =========================================================================
+var rainRebuildDebounceTimer = null;
+
+function bindAllSlidersAndControls() {
+  powerBtn = document.getElementById('powerBtn');
+  synthPanel = document.getElementById('synthPanel');
+  natureToggleBtn = document.getElementById('natureToggleBtn');
+  statusDot = document.getElementById('statusDot');
+  phaseLabel = document.getElementById('phaseLabel');
+  dimModeBtn = document.getElementById('dimModeBtn');
+  surfacesGridEl = document.getElementById('surfacesGrid');
+  surfaceContextHintEl = document.getElementById('surfaceContextHint');
+  dropletControlGroupEl = document.getElementById('dropletControlGroup');
+
+  masterSlider = document.getElementById('masterVol');
+  bedSlider = document.getElementById('bedVol');
+  toneSlider = document.getElementById('rainTone');
+  foliageSlider = document.getElementById('foliageVol');
+  distanceSlider = document.getElementById('distanceSlider');
+  depthSlider = document.getElementById('depthVol');
+
+  const valMaster = document.getElementById('val-master');
+  const valBed = document.getElementById('val-bed');
+  const valTone = document.getElementById('val-tone');
+  const valFoliage = document.getElementById('val-foliage');
+  const valDistance = document.getElementById('val-distance');
+  const valDepth = document.getElementById('val-depth');
+
+  function scheduleRainRebuild() {
+    clearTimeout(rainRebuildDebounceTimer);
+    rainRebuildDebounceTimer = setTimeout(() => {
+      if (isPlaying) {
+        rebuildRainTrackNow(true);
+      }
+    }, 220);
+  }
+
+  // 1. Master Volume
+  if (masterSlider && !masterSlider.dataset.gnrBound) {
+    masterSlider.dataset.gnrBound = 'true';
+    const updateMaster = () => {
+      const val = masterSlider.value;
+      if (valMaster) valMaster.textContent = `${val}%`;
+      if (rainPlayer) rainPlayer.volume = getTargetRainVolume();
+      if (c418Player && !c418Player.paused) c418Player.volume = getTargetC418Volume();
+    };
+    masterSlider.addEventListener('input', updateMaster);
+    masterSlider.addEventListener('change', updateMaster);
+    updateMaster();
+  }
+
+  // 2. Continuous Rain Wash (Bed)
+  if (bedSlider && !bedSlider.dataset.gnrBound) {
+    bedSlider.dataset.gnrBound = 'true';
+    const updateBed = () => {
+      if (valBed) valBed.textContent = `${bedSlider.value}%`;
+      scheduleRainRebuild();
+    };
+    bedSlider.addEventListener('input', updateBed);
+    bedSlider.addEventListener('change', updateBed);
+    if (valBed) valBed.textContent = `${bedSlider.value}%`;
+  }
+
+  // 3. Surface Tone
+  if (toneSlider && !toneSlider.dataset.gnrBound) {
+    toneSlider.dataset.gnrBound = 'true';
+    const updateTone = () => {
+      if (valTone) valTone.textContent = `${toneSlider.value} Hz`;
+      scheduleRainRebuild();
+    };
+    toneSlider.addEventListener('input', updateTone);
+    toneSlider.addEventListener('change', updateTone);
+    if (valTone) valTone.textContent = `${toneSlider.value} Hz`;
+  }
+
+  // 4. Surface Droplets & Patter
+  if (foliageSlider && !foliageSlider.dataset.gnrBound) {
+    foliageSlider.dataset.gnrBound = 'true';
+    const updateFoliage = () => {
+      if (valFoliage) valFoliage.textContent = `${foliageSlider.value}%`;
+      scheduleRainRebuild();
+    };
+    foliageSlider.addEventListener('input', updateFoliage);
+    foliageSlider.addEventListener('change', updateFoliage);
+    if (valFoliage) valFoliage.textContent = `${foliageSlider.value}%`;
+  }
+
+  // 5. Environmental Distance
+  if (distanceSlider && !distanceSlider.dataset.gnrBound) {
+    distanceSlider.dataset.gnrBound = 'true';
+    const updateDistance = () => {
+      if (valDistance) valDistance.textContent = `${distanceSlider.value}%`;
+      scheduleRainRebuild();
+    };
+    distanceSlider.addEventListener('input', updateDistance);
+    distanceSlider.addEventListener('change', updateDistance);
+    if (valDistance) valDistance.textContent = `${distanceSlider.value}%`;
+  }
+
+  // 6. Ground & Air Depth
+  if (depthSlider && !depthSlider.dataset.gnrBound) {
+    depthSlider.dataset.gnrBound = 'true';
+    const updateDepth = () => {
+      if (valDepth) valDepth.textContent = `${depthSlider.value}%`;
+      scheduleRainRebuild();
+    };
+    depthSlider.addEventListener('input', updateDepth);
+    depthSlider.addEventListener('change', updateDepth);
+    if (valDepth) valDepth.textContent = `${depthSlider.value}%`;
+  }
+
+  // 7. C418, Thunder & Output Docks
+  ensureC418MusicBarExists();
+  ensureThunderBarExists();
+  ensureAudioOutputBarExists();
+
+  // 8. Robust, Non-Conflicting Start Button Handler
+  if (powerBtn && !powerBtn.dataset.gnrMainBound) {
+    powerBtn.dataset.gnrMainBound = 'true';
+    powerBtn.addEventListener('click', () => {
+      triggerHaptic([40]);
+      // Give app.js 20ms to toggle isPlaying if it is active
+      setTimeout(() => {
+        // If app.js didn't change state, take over and start playback
+        if (!isPlaying && (!rainPlayer || rainPlayer.paused)) {
+          isPlaying = true;
+          powerBtn.classList.add('active');
+          powerBtn.textContent = '⏸ Pause';
+          ensureRainPlaying();
+        } else if (isPlaying) {
+          // If already marked playing, ensure hardware anchors are rolling
+          ensureRainPlaying();
+        } else {
+          // Stopped state
+          powerBtn.classList.remove('active');
+          powerBtn.textContent = '▶ Start';
+          if (rainPlayer) rainPlayer.pause();
+          if (c418Player) c418Player.pause();
+          if (thunderPlayer) thunderPlayer.pause();
+        }
+      }, 20);
+    });
+  }
+}
+
+// --- 10. AUTO-MOUNT BOOTSTRAP ---
 if (document.readyState === 'loading') {
   document.addEventListener('DOMContentLoaded', bindAllSlidersAndControls);
 } else {
