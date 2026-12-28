@@ -1,5 +1,5 @@
 // =========================================================================
-// 1. AUDIO-DPS.JS - BULLETPROOF SLIDERS, RAIN WAV, C418 MP3 & THUNDER DSP
+// 1. AUDIO-DPS.JS - VERIFIED START/PAUSE, SLIDERS, RAIN WAV, C418 & THUNDER
 // =========================================================================
 
 // Clear any stale Service Worker caches so updates apply immediately
@@ -150,7 +150,7 @@ var isTransitioningWakeLock = false;
 var isAlarmRinging = false;
 var isMaxVolPreview = false;
 
-// Primary DOM Cache
+// Primary DOM Cache (Required by app.js & alarms.js)
 var powerBtn = document.getElementById('powerBtn');
 var synthPanel = document.getElementById('synthPanel');
 var natureToggleBtn = document.getElementById('natureToggleBtn');
@@ -168,14 +168,13 @@ var foliageSlider = document.getElementById('foliageVol');
 var distanceSlider = document.getElementById('distanceSlider');
 var depthSlider = document.getElementById('depthVol');
 
-// Global Haptic Helper (Used by all modules)
 function triggerHaptic(pattern = [60]) {
   if ('vibrate' in navigator) {
     try { navigator.vibrate(pattern); } catch (e) {}
   }
 }
 
-// Injected CSS override: Guarantees sliders are fully touchable & draggable
+// Ensure range sliders & buttons are always interactive
 (function injectSliderTouchFix() {
   if (document.getElementById('gnrSliderTouchFix')) return;
   const style = document.createElement('style');
@@ -255,9 +254,7 @@ async function syncC418PlayerState() {
 
   if (c418Player.paused) {
     const p = c418Player.play();
-    if (p !== undefined) {
-      p.catch(() => {});
-    }
+    if (p !== undefined) p.catch(() => {});
   }
 }
 
@@ -541,9 +538,37 @@ function ensureRainPlaying() {
   syncC418PlayerState();
 }
 
-rainPlayer.addEventListener('play', () => { syncC418PlayerState(); });
+function stopAllPlaybackImmediately() {
+  isPlaying = false;
+  window.isPlaying = false;
+  powerBtn = powerBtn || document.getElementById('powerBtn');
+  if (powerBtn) {
+    powerBtn.classList.remove('active');
+    powerBtn.textContent = '▶ Start';
+  }
+  if (rainPlayer && !rainPlayer.paused) rainPlayer.pause();
+  if (c418Player && !c418Player.paused) c418Player.pause();
+  if (thunderPlayer && !thunderPlayer.paused) thunderPlayer.pause();
+}
+
+function startAllPlaybackImmediately() {
+  isPlaying = true;
+  window.isPlaying = true;
+  powerBtn = powerBtn || document.getElementById('powerBtn');
+  if (powerBtn) {
+    powerBtn.classList.add('active');
+    powerBtn.textContent = '⏸ Pause';
+  }
+  ensureRainPlaying();
+}
+
+rainPlayer.addEventListener('play', () => {
+  if (isPlaying) syncC418PlayerState();
+});
 rainPlayer.addEventListener('pause', () => {
-  if (!isPlaying && c418Player && !c418Player.paused) c418Player.pause();
+  if (!isPlaying && c418Player && !c418Player.paused) {
+    c418Player.pause();
+  }
   if (isPlaying && !isSwappingRainSource && !isTransitioningWakeLock && document.visibilityState === 'visible') {
     setTimeout(ensureRainPlaying, 80);
   }
@@ -559,7 +584,7 @@ rainPlayer.addEventListener('ended', () => {
   }
 });
 rainPlayer.addEventListener('playing', () => {
-  syncC418PlayerState();
+  if (isPlaying) syncC418PlayerState();
   if (typeof setupMediaSession === 'function') setupMediaSession();
 });
 rainPlayer.addEventListener('timeupdate', () => {
@@ -777,8 +802,8 @@ function ensureC418MusicBarExists() {
       try { localStorage.setItem(STORAGE_KEYS.C418_MODE, currentC418Mode); } catch (err) {}
       updateC418UI();
 
-      if (currentC418Mode !== 'off' && !isPlaying && powerBtn) {
-        powerBtn.click();
+      if (currentC418Mode !== 'off' && !isPlaying) {
+        startAllPlaybackImmediately();
       } else {
         syncC418PlayerState();
       }
@@ -840,7 +865,7 @@ function ensureThunderBarExists() {
         if (isPlaying) rebuildRainTrackNow(true);
 
         if (currentThunderMode !== 'off') {
-          if (!isPlaying && powerBtn) powerBtn.click();
+          if (!isPlaying) startAllPlaybackImmediately();
           triggerThunderRumbleNow(true);
           scheduleNextThunder();
         } else {
@@ -851,7 +876,7 @@ function ensureThunderBarExists() {
       }
       if (e.target.closest('#manualThunderStrikeBtn')) {
         triggerHaptic([60, 40, 80]);
-        if (!isPlaying && powerBtn) powerBtn.click();
+        if (!isPlaying) startAllPlaybackImmediately();
         triggerThunderRumbleNow(true);
       }
     });
@@ -945,7 +970,7 @@ function ensureAudioOutputBarExists() {
 }
 
 // =========================================================================
-// 9. CONFLICT-FREE SLIDER & START BUTTON BINDER
+// 9. CONFLICT-FREE SLIDER & START/PAUSE BUTTON BINDER
 // =========================================================================
 var rainRebuildDebounceTimer = null;
 
@@ -1062,32 +1087,35 @@ function bindAllSlidersAndControls() {
   ensureThunderBarExists();
   ensureAudioOutputBarExists();
 
-  // 8. Robust, Non-Conflicting Start Button Handler
+  // 8. Bulletproof Start/Pause Toggle (Captures state before app.js runs)
   if (powerBtn && !powerBtn.dataset.gnrMainBound) {
     powerBtn.dataset.gnrMainBound = 'true';
+    let wasPlayingBeforeClick = false;
+
+    // Capture phase runs BEFORE any bubble-phase click listener in app.js
+    powerBtn.addEventListener('click', () => {
+      wasPlayingBeforeClick = Boolean(isPlaying);
+    }, true);
+
+    // Bubble phase runs AFTER app.js click listener (if any)
     powerBtn.addEventListener('click', () => {
       triggerHaptic([40]);
-      // Give app.js 20ms to toggle isPlaying if it is active
-      setTimeout(() => {
-        // If app.js didn't change state, take over and start playback
-        if (!isPlaying && (!rainPlayer || rainPlayer.paused)) {
-          isPlaying = true;
-          powerBtn.classList.add('active');
-          powerBtn.textContent = '⏸ Pause';
-          ensureRainPlaying();
-        } else if (isPlaying) {
-          // If already marked playing, ensure hardware anchors are rolling
-          ensureRainPlaying();
+      if (isPlaying !== wasPlayingBeforeClick) {
+        // app.js already toggled isPlaying! Just sync our players to match.
+        if (isPlaying) {
+          startAllPlaybackImmediately();
         } else {
-          // Stopped state
-          powerBtn.classList.remove('active');
-          powerBtn.textContent = '▶ Start';
-          if (rainPlayer) rainPlayer.pause();
-          if (c418Player) c418Player.pause();
-          if (thunderPlayer) thunderPlayer.pause();
+          stopAllPlaybackImmediately();
         }
-      }, 20);
-    });
+      } else {
+        // app.js did NOT toggle isPlaying — we toggle it directly!
+        if (wasPlayingBeforeClick) {
+          stopAllPlaybackImmediately();
+        } else {
+          startAllPlaybackImmediately();
+        }
+      }
+    }, false);
   }
 }
 
