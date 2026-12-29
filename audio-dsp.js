@@ -1,5 +1,5 @@
 // =========================================================================
-// 1. AUDIO-DPS.JS - VERIFIED START/PAUSE, SLIDERS, RAIN WAV, C418 & THUNDER
+// 1. AUDIO-DPS.JS - HYPER-REALISTIC HD DROPLETS, RAIN WAV, C418 & THUNDER
 // =========================================================================
 
 // Clear any stale Service Worker caches so updates apply immediately
@@ -93,7 +93,8 @@ function canUseSetSinkId(audioEl) {
 var isAudioUnlocked = false;
 var pendingHiddenRebuild = false;
 
-var SAMPLE_RATE = 24000;
+// Upgraded to 32000 Hz for sharper, crystal-clear raindrop transients up to 16 kHz
+var SAMPLE_RATE = 32000;
 var BLOCK_SECONDS = 20.0;
 var CHAIN_BLOCKS = 6;
 
@@ -123,11 +124,9 @@ try {
   currentThunderMode = localStorage.getItem(STORAGE_KEYS.THUNDER) || 'off';
   const savedTVol = Number(localStorage.getItem(STORAGE_KEYS.THUNDER_VOL));
   if (!isNaN(savedTVol) && savedTVol >= 10 && savedTVol <= 100) currentThunderVol = savedTVol;
-
   currentC418Mode = localStorage.getItem(STORAGE_KEYS.C418_MODE) || 'sweden';
   const savedCVol = Number(localStorage.getItem(STORAGE_KEYS.C418_VOL));
   if (!isNaN(savedCVol) && savedCVol >= 10 && savedCVol <= 100) currentC418Vol = savedCVol;
-
   selectedAudioSinkId = localStorage.getItem(STORAGE_KEYS.SINK_ID) || 'default';
 } catch (e) {}
 
@@ -144,9 +143,9 @@ var isNaturalCycle = false;
 var weatherCycleTimer = null;
 var currentPhaseIndex = 1;
 var weatherEnvelopeScale = 1.0;
+
 var isSwappingRainSource = false;
 var isTransitioningWakeLock = false;
-
 var isAlarmRinging = false;
 var isMaxVolPreview = false;
 
@@ -227,7 +226,6 @@ function getTargetC418Volume() {
 async function syncC418PlayerState() {
   if (!c418Player) return;
   const activeMode = window.currentC418Mode || currentC418Mode;
-
   if (!isPlaying || !activeMode || activeMode === 'off') {
     if (!c418Player.paused) c418Player.pause();
     return;
@@ -236,7 +234,6 @@ async function syncC418PlayerState() {
   const desiredSrc = usingFallbackStream[activeMode]
     ? C418_FALLBACK_SOURCES[activeMode]
     : C418_LOCAL_SOURCES[activeMode];
-
   if (!desiredSrc) return;
 
   if (activeC418TrackKey !== activeMode || !c418Player.src) {
@@ -251,7 +248,6 @@ async function syncC418PlayerState() {
   }
 
   c418Player.volume = getTargetC418Volume();
-
   if (c418Player.paused) {
     const p = c418Player.play();
     if (p !== undefined) p.catch(() => {});
@@ -280,7 +276,7 @@ function synthesizeC418AmbientIntoBuffers() {
 }
 
 // =========================================================================
-// 4. PROCEDURAL RAIN SYNTHESIS & BUILT-IN REBUILD PIPELINE
+// 4. HYPER-REALISTIC RAIN & 3-STAGE PHYSICAL RAINDROP SYNTHESIS PIPELINE
 // =========================================================================
 function generateSeamlessRainWavBlob(params = {}) {
   const sr = SAMPLE_RATE;
@@ -297,33 +293,34 @@ function generateSeamlessRainWavBlob(params = {}) {
 
   const locKey = params.location || currentLocation || 'night';
   const thunderMode = params.thunderMode || currentThunderMode || 'off';
-  const bedNorm = Math.min(1.25, Math.max(0, (params.bed ?? (bedSlider ? Number(bedSlider.value) : 75)) / 100));
-  const toneHz = Math.min(3200, Math.max(350, params.tone ?? (toneSlider ? Number(toneSlider.value) : 1150)));
-  const foliageNorm = params.isNone ? 0 : Math.min(1.35, Math.max(0, (params.foliage ?? (foliageSlider ? Number(foliageSlider.value) : 75)) / 100));
-  const distNorm = Math.min(1.0, Math.max(0, (params.distance ?? (distanceSlider ? Number(distanceSlider.value) : 55)) / 100));
-  const depthNorm = Math.min(1.35, Math.max(0, (params.depth ?? (depthSlider ? Number(depthSlider.value) : 40)) / 100));
+  const bedNorm = Math.min(1.25, Math.max(0, (params.bed ?? (bedSlider ? Number(bedSlider.value) : 70)) / 100));
+  const toneHz = Math.min(3600, Math.max(350, params.tone ?? (toneSlider ? Number(toneSlider.value) : 1350)));
+  const foliageNorm = params.isNone ? 0 : Math.min(1.5, Math.max(0.08, (params.foliage ?? (foliageSlider ? Number(foliageSlider.value) : 85)) / 100));
+  const distNorm = Math.min(1.0, Math.max(0, (params.distance ?? (distanceSlider ? Number(distanceSlider.value) : 40)) / 100));
+  const depthNorm = Math.min(1.35, Math.max(0, (params.depth ?? (depthSlider ? Number(depthSlider.value) : 45)) / 100));
 
   const proximity = 1.0 - distNorm;
-  const distAtten = 0.30 + (proximity * 0.85);
-  const airDamp = 0.42 + (proximity * 0.68);
+  const distAtten = 0.42 + (proximity * 0.88);
+  const airDamp = 0.55 + (proximity * 0.65);
+
   const fadeSamples = Math.floor(sr * 1.5);
   const totalGen = numSamples + fadeSamples;
 
-  let washLowpassMult = 1.0, washGainMult = 1.0, chamberFreq = 420, chamberGainMult = 0.08;
-  let subDepthMult = 1.0, stereoCrossMix = 0.0, breezeDepth = 0.08, breezeSpeed = 1;
+  let washLowpassMult = 1.0, washGainMult = 1.0, chamberFreq = 420, chamberGainMult = 0.06;
+  let subDepthMult = 1.0, stereoCrossMix = 0.0, breezeDepth = 0.10, breezeSpeed = 1;
 
   if (locKey === 'night') {
-    washLowpassMult = 1.25; washGainMult = 1.15; chamberFreq = 320; chamberGainMult = 0.05;
-    subDepthMult = 1.35; stereoCrossMix = 0.0; breezeDepth = 0.14; breezeSpeed = 1;
+    washLowpassMult = 1.35; washGainMult = 0.90; chamberFreq = 320; chamberGainMult = 0.04;
+    subDepthMult = 1.15; stereoCrossMix = 0.0; breezeDepth = 0.15; breezeSpeed = 1;
   } else if (locKey === 'canopy') {
-    washLowpassMult = 1.35; washGainMult = 0.82; chamberFreq = 680; chamberGainMult = 0.09;
-    subDepthMult = 0.85; stereoCrossMix = 0.08; breezeDepth = 0.24; breezeSpeed = 3;
+    washLowpassMult = 1.45; washGainMult = 0.72; chamberFreq = 680; chamberGainMult = 0.07;
+    subDepthMult = 0.80; stereoCrossMix = 0.06; breezeDepth = 0.22; breezeSpeed = 2;
   } else if (locKey === 'window') {
-    washLowpassMult = 0.52; washGainMult = 0.58; chamberFreq = 360; chamberGainMult = 0.16;
-    subDepthMult = 0.95; stereoCrossMix = 0.28; breezeDepth = 0.05; breezeSpeed = 1;
+    washLowpassMult = 0.65; washGainMult = 0.50; chamberFreq = 360; chamberGainMult = 0.13;
+    subDepthMult = 0.90; stereoCrossMix = 0.20; breezeDepth = 0.06; breezeSpeed = 1;
   } else if (locKey === 'roof') {
-    washLowpassMult = 0.68; washGainMult = 0.72; chamberFreq = 195; chamberGainMult = 0.26;
-    subDepthMult = 1.45; stereoCrossMix = 0.22; breezeDepth = 0.09; breezeSpeed = 2;
+    washLowpassMult = 0.78; washGainMult = 0.62; chamberFreq = 210; chamberGainMult = 0.20;
+    subDepthMult = 1.30; stereoCrossMix = 0.16; breezeDepth = 0.10; breezeSpeed = 2;
   }
 
   let b0L = 0, b1L = 0, b2L = 0, b3L = 0, b4L = 0, b5L = 0, b6L = 0;
@@ -331,20 +328,23 @@ function generateSeamlessRainWavBlob(params = {}) {
   let lp1L = 0, lp2L = 0, hpL = 0, subLpL = 0, midBodyL = 0;
   let lp1R = 0, lp2R = 0, hpR = 0, subLpR = 0, midBodyR = 0;
 
-  const effectiveToneHz = Math.min(4800, Math.max(280, toneHz * washLowpassMult * (0.55 + 0.45 * proximity)));
-  const toneAlpha = Math.min(0.82, Math.max(0.04, (2 * Math.PI * effectiveToneHz) / (sr + 2 * Math.PI * effectiveToneHz)));
-  const hpFreq = params.bedHighpassFreq || 175;
-  const hpAlpha = Math.min(0.45, Math.max(0.015, (2 * Math.PI * hpFreq) / (sr + 2 * Math.PI * hpFreq)));
-  const dFreq = params.depthFreq || 140;
+  const effectiveToneHz = Math.min(5800, Math.max(320, toneHz * washLowpassMult * (0.60 + 0.40 * proximity)));
+  const toneAlpha = Math.min(0.85, Math.max(0.04, (2 * Math.PI * effectiveToneHz) / (sr + 2 * Math.PI * effectiveToneHz)));
+  const hpFreq = params.bedHighpassFreq || 260; // Higher HPF leaves room for punchy raindrop thuds
+  const hpAlpha = Math.min(0.48, Math.max(0.015, (2 * Math.PI * hpFreq) / (sr + 2 * Math.PI * hpFreq)));
+  const dFreq = params.depthFreq || 135;
   const depthAlpha = Math.min(0.35, Math.max(0.008, (2 * Math.PI * dFreq) / (sr + 2 * Math.PI * dFreq)));
   const bodyAlpha = Math.min(0.5, (2 * Math.PI * chamberFreq) / (sr + 2 * Math.PI * chamberFreq));
 
-  const washGain = bedNorm * 0.165 * washGainMult;
-  const bodyGain = (bedNorm * 0.06 + depthNorm * 0.12) * chamberGainMult * 6.0;
-  const subDepthGain = depthNorm * 0.25 * subDepthMult;
+  // Controlled wash gain so individual droplets jump out in 3D space
+  const washGain = bedNorm * 0.095 * washGainMult;
+  const bodyGain = (bedNorm * 0.04 + depthNorm * 0.08) * chamberGainMult * 5.0;
+  const subDepthGain = depthNorm * 0.16 * subDepthMult;
+
   const breathOmega1 = (2 * Math.PI * breezeSpeed) / numSamples;
   const breathOmega2 = (2 * Math.PI * (breezeSpeed + 1)) / numSamples;
 
+  // --- STAGE A: NATURAL RAIN SHOWER BED ---
   for (let i = 0; i < totalGen; i++) {
     const wL = Math.random() * 2 - 1;
     const wR = Math.random() * 2 - 1;
@@ -357,10 +357,15 @@ function generateSeamlessRainWavBlob(params = {}) {
     const pinkL = (b0L + b1L + b2L + b3L + b4L + b5L + b6L + wL * 0.5362) * 0.38;
     b6L = wL * 0.115926;
 
-    hpL += hpAlpha * (pinkL - hpL); lp1L += toneAlpha * ((pinkL - hpL) - lp1L);
-    lp2L += toneAlpha * (lp1L - lp2L); midBodyL += bodyAlpha * (pinkL - midBodyL);
+    hpL += hpAlpha * (pinkL - hpL);
+    lp1L += toneAlpha * ((pinkL - hpL) - lp1L);
+    lp2L += toneAlpha * (lp1L - lp2L);
+    midBodyL += bodyAlpha * (pinkL - midBodyL);
     subLpL += depthAlpha * (midBodyL - subLpL);
-    const rawL = ((lp2L * washGain) + ((midBodyL - subLpL) * bodyGain)) * modL + (subLpL * subDepthGain);
+
+    // Add subtle high-frequency air texture (wL * 0.08) so the rain bed sounds like water, not muffled pink noise
+    const crispWaterAirL = (wL - hpL) * 0.075 * proximity * washGain;
+    const rawL = (((lp2L * washGain) + crispWaterAirL + ((midBodyL - subLpL) * bodyGain)) * modL) + (subLpL * subDepthGain);
 
     b0R = 0.99886 * b0R + wR * 0.0555179; b1R = 0.99332 * b1R + wR * 0.0750759;
     b2R = 0.96900 * b2R + wR * 0.1538520; b3R = 0.86650 * b3R + wR * 0.3104856;
@@ -368,16 +373,21 @@ function generateSeamlessRainWavBlob(params = {}) {
     const pinkR = (b0R + b1R + b2R + b3R + b4R + b5R + b6R + wR * 0.5362) * 0.38;
     b6R = wR * 0.115926;
 
-    hpR += hpAlpha * (pinkR - hpR); lp1R += toneAlpha * ((pinkR - hpR) - lp1R);
-    lp2R += toneAlpha * (lp1R - lp2R); midBodyR += bodyAlpha * (pinkR - midBodyR);
+    hpR += hpAlpha * (pinkR - hpR);
+    lp1R += toneAlpha * ((pinkR - hpR) - lp1R);
+    lp2R += toneAlpha * (lp1R - lp2R);
+    midBodyR += bodyAlpha * (pinkR - midBodyR);
     subLpR += depthAlpha * (midBodyR - subLpR);
-    const rawR = ((lp2R * washGain) + ((midBodyR - subLpR) * bodyGain)) * modR + (subLpR * subDepthGain);
+
+    const crispWaterAirR = (wR - hpR) * 0.075 * proximity * washGain;
+    const rawR = (((lp2R * washGain) + crispWaterAirR + ((midBodyR - subLpR) * bodyGain)) * modR) + (subLpR * subDepthGain);
 
     const sampleL = rawL * (1 - stereoCrossMix) + rawR * stereoCrossMix;
     const sampleR = rawR * (1 - stereoCrossMix) + rawL * stereoCrossMix;
 
     if (i < numSamples) {
-      chL[i] = sampleL; chR[i] = sampleR;
+      chL[i] = sampleL;
+      chR[i] = sampleR;
     } else {
       const fadeIdx = i - numSamples;
       const theta = (fadeIdx / fadeSamples) * (Math.PI / 2);
@@ -386,37 +396,127 @@ function generateSeamlessRainWavBlob(params = {}) {
     }
   }
 
-  // Droplet Patter Synthesis
-  if (foliageNorm > 0.01) {
-    const numDrops = Math.floor(2200 * foliageNorm);
-    const patterBase = locKey === 'window' ? 1450 : (locKey === 'roof' ? 680 : 950);
-    for (let n = 0; n < numDrops; n++) {
+  // --- STAGE B: 3-STAGE PHYSICAL RAINDROP ENGINE (LOUD, CLEAR & LIFELIKE) ---
+  // Synthesizes:
+  // 1) Initial Surface Impact Click (0 - 1.8 ms broadband wood/leaf/pavement snap)
+  // 2) Micro-Splash Crown Burst (band-passed water spray)
+  // 3) Minnaert Cavitation Bubble Resonance (upward pitch-chirp "plink/plop" in water)
+  function bakePhysicalRaindropTier(count, tierType) {
+    // Surface resonance characteristics
+    const baseFreq = locKey === 'window' ? 1850 : (locKey === 'roof' ? 780 : (locKey === 'canopy' ? 1280 : 1480));
+
+    for (let n = 0; n < count; n++) {
       const startIdx = Math.floor(Math.random() * numSamples);
-      const len = Math.floor(sr * (0.004 + Math.random() * 0.007));
-      const pan = Math.random();
-      const dropDepth = Math.pow(Math.random(), 1.4);
-      const amp = (0.022 + 0.045 * dropDepth) * foliageNorm * distAtten;
-      const startFreq = (patterBase * 0.6 + Math.random() * 850) * airDamp;
-      const endFreq = startFreq * 0.52;
-      let phase = 0, envDecay = 1.0;
-      const decayStep = Math.exp(-3.1 / len);
+      const isHero = tierType === 'hero';
+      const isMid = tierType === 'mid';
+
+      // Duration: Hero drops have longer resonant ring + splash tail (10-24 ms)
+      const durSec = isHero
+        ? (0.011 + Math.random() * 0.014)
+        : (isMid ? (0.006 + Math.random() * 0.009) : (0.003 + Math.random() * 0.004));
+      const len = Math.floor(sr * durSec);
+
+      // Wide 3D binaural panning + micro ITD (Interaural Time Difference) for real-life localization
+      const pan = Math.random() * 2 - 1; // -1 (Left) to +1 (Right)
+      const gainL = Math.cos((pan + 1) * Math.PI / 4);
+      const gainR = Math.sin((pan + 1) * Math.PI / 4);
+      const itdSamples = Math.floor(Math.abs(pan) * (sr * 0.00045)); // up to 0.45ms ear delay
+      const delayL = pan > 0 ? itdSamples : 0;
+      const delayR = pan < 0 ? itdSamples : 0;
+
+      // Amplitude scaling: Hero drops are loud, distinct, and right in front of the listener
+      const randVel = 0.55 + 0.45 * Math.pow(Math.random(), 0.75);
+      const tierGain = isHero ? 0.34 : (isMid ? 0.16 : 0.065);
+      const amp = tierGain * randVel * Math.min(1.35, foliageNorm + 0.20) * distAtten;
+
+      // Physical Minnaert bubble physics: real raindrop bubbles chirp UPWARD in pitch as the air cavity closes!
+      const pitchJitter = 0.65 + Math.random() * 1.15;
+      const startFreq = Math.min(sr * 0.42, (baseFreq * pitchJitter) * airDamp);
+      const hasBubble = isHero ? (Math.random() < 0.82) : (Math.random() < 0.55);
+      // Upward chirp for water bubble ("plink"), slight downward thud for solid leaf/window impact
+      const endFreq = hasBubble
+        ? Math.min(sr * 0.45, startFreq * (1.28 + Math.random() * 0.38))
+        : startFreq * 0.62;
+
+      // Secondary harmonic for realistic hollow water timbre
+      const mode2Ratio = locKey === 'window' ? 2.42 : 1.92;
+
+      const impactSamples = Math.max(4, Math.floor(sr * 0.0014)); // 1.4ms crisp transient attack
+      const splashDecayRate = Math.exp(-4.8 / len);
+      const toneDecayRate = Math.exp(-(isHero ? 3.2 : 4.0) / len);
+
+      let phase1 = 0;
+      let phase2 = 0;
+      let splashEnv = 1.0;
+      let toneEnv = 1.0;
+      let bpState1 = 0;
+      let bpState2 = 0;
+
+      // Bandpass coefficient for water splash crown (around 2.8 kHz - 5.2 kHz)
+      const splashCutoff = Math.min(sr * 0.40, (2600 + Math.random() * 2400) * airDamp);
+      const splashF = Math.min(0.75, 2 * Math.sin((Math.PI * splashCutoff) / sr));
 
       for (let j = 0; j < len; j++) {
-        const idx = (startIdx + j) % numSamples;
         const prog = j / len;
-        const win = Math.sin(prog * Math.PI) * envDecay;
-        envDecay *= decayStep;
-        const currFreq = startFreq + (endFreq - startFreq) * prog;
-        phase += (2 * Math.PI * currFreq) / sr;
-        const s = Math.sin(phase) * amp * win;
-        chL[idx] += s * (1 - pan * 0.75);
-        chR[idx] += s * (0.25 + pan * 0.75);
+
+        // 1. Ultra-fast impact click (first 1.4 ms)
+        let clickSample = 0;
+        if (j < impactSamples) {
+          const clickEnv = 1.0 - (j / impactSamples);
+          clickSample = ((Math.random() * 2 - 1) * 0.75 + Math.sin(j * 1.1) * 0.55) * clickEnv * 0.95;
+        }
+
+        // 2. High-frequency water splash burst (filtered white noise)
+        const white = Math.random() * 2 - 1;
+        bpState1 += splashF * bpState2;
+        bpState2 += splashF * (white - bpState1 - 0.45 * bpState2);
+        splashEnv *= splashDecayRate;
+        const splashSample = bpState2 * splashEnv * (isHero ? 0.85 : 0.65);
+
+        // 3. Pitched Minnaert water-bubble / surface resonance
+        const fastAttack = j < impactSamples ? (j / impactSamples) : 1.0;
+        toneEnv *= toneDecayRate;
+        const currFreq = startFreq + (endFreq - startFreq) * Math.pow(prog, 0.85);
+        phase1 += (2 * Math.PI * currFreq) / sr;
+        phase2 += (2 * Math.PI * currFreq * mode2Ratio) / sr;
+
+        const bodyTone = (Math.sin(phase1) * 0.78 + Math.sin(phase2) * 0.22) * fastAttack * toneEnv;
+
+        // Combine all 3 physical layers
+        const dropSignal = (clickSample + splashSample + bodyTone) * amp;
+
+        const idxL = (startIdx + j + delayL) % numSamples;
+        const idxR = (startIdx + j + delayR) % numSamples;
+        chL[idxL] += dropSignal * gainL;
+        chR[idxR] += dropSignal * gainR;
+
+        // Subtle early surface reflection (1.8 ms later on opposite stereo side) for close Hero drops
+        if (isHero) {
+          const reflOffset = Math.floor(sr * 0.0018);
+          const rIdxL = (idxL + reflOffset) % numSamples;
+          const rIdxR = (idxR + reflOffset) % numSamples;
+          chL[rIdxL] += dropSignal * gainR * 0.22;
+          chR[rIdxR] += dropSignal * gainL * 0.22;
+        }
       }
     }
   }
 
-  // Spatial Reverb
-  let verbMix = 0.16, d1Sec = 0.033, d2Sec = 0.071, revAlpha = 0.25;
+  if (foliageNorm > 0.01) {
+    // Tier 1: Close "Hero" Drops — distinct, foreground, hyper-clear individual drops
+    const heroCount = Math.floor(380 * foliageNorm * (0.65 + 0.55 * proximity));
+    // Tier 2: Mid-field Patter — rhythmic, articulate raindrop texture
+    const midCount = Math.floor(2400 * foliageNorm);
+    // Tier 3: Dense Fine Droplet Mist — fills the gap between individual drops and the wash
+    const fineCount = Math.floor(3600 * foliageNorm);
+
+    bakePhysicalRaindropTier(fineCount, 'fine');
+    bakePhysicalRaindropTier(midCount, 'mid');
+    bakePhysicalRaindropTier(heroCount, 'hero');
+  }
+
+  // --- STAGE C: NATURAL OPEN-AIR EARLY REFLECTIONS (BRIGHTER & LESS MUDDY) ---
+  let verbMix = 0.11, d1Sec = 0.024, d2Sec = 0.053, revAlpha = 0.42;
   const delay1 = Math.floor(sr * d1Sec);
   const delay2 = Math.floor(sr * d2Sec);
   let revLpL = 0, revLpR = 0;
@@ -448,6 +548,7 @@ function generateSeamlessRainWavBlob(params = {}) {
   const numChannels = 2, blockAlign = 4;
   const singleChunkByteSize = numSamples * blockAlign;
   const totalDataByteSize = singleChunkByteSize * CHAIN_BLOCKS;
+
   const headerBuffer = new ArrayBuffer(44);
   const view = new DataView(headerBuffer);
   function writeStr(offset, str) {
@@ -464,10 +565,11 @@ function generateSeamlessRainWavBlob(params = {}) {
   const pcmBuffer = new ArrayBuffer(singleChunkByteSize);
   const pcmView = new DataView(pcmBuffer);
   let offset = 0;
-  const warmGain = 1.58;
+  // Clean mastering gain that preserves transient peaks without squashing droplets
+  const masterDrive = 1.32;
   for (let i = 0; i < numSamples; i++) {
-    const sL = Math.tanh(chL[i] * warmGain) * 0.95;
-    const sR = Math.tanh(chR[i] * warmGain) * 0.95;
+    const sL = Math.tanh(chL[i] * masterDrive) * 0.96;
+    const sR = Math.tanh(chR[i] * masterDrive) * 0.96;
     pcmView.setInt16(offset, sL < 0 ? sL * 0x8000 : sL * 0x7FFF, true); offset += 2;
     pcmView.setInt16(offset, sR < 0 ? sR * 0x8000 : sR * 0x7FFF, true); offset += 2;
   }
@@ -482,6 +584,7 @@ function rebuildRainTrackNow(forcePlay = false) {
   try {
     isSwappingRainSource = true;
     previousRainBlobUrl = currentRainBlobUrl;
+
     currentRainBlob = generateSeamlessRainWavBlob({
       location: currentLocation,
       thunderMode: currentThunderMode,
@@ -505,6 +608,7 @@ function rebuildRainTrackNow(forcePlay = false) {
     isSwappingRainSource = false;
   }
 }
+
 window.rebuildRainTrackNow = rebuildRainTrackNow;
 
 // --- 5. VOLUME CURVE WITH DUCKING ---
@@ -514,6 +618,7 @@ function getTargetRainVolume() {
   if (masterVal <= 0) return 0.0;
   const norm = Math.max(0.03, Math.min(1.0, masterVal / 100));
   const pleasantVol = Math.min(1.0, Math.pow(norm, 0.68) * weatherEnvelopeScale);
+
   if (isMaxVolPreview) return Math.max(0.22, pleasantVol * 0.22);
   if (isAlarmRinging) {
     const swellProgress = typeof getAlarmSwellProgress === 'function' ? getAlarmSwellProgress() : 0;
@@ -565,6 +670,7 @@ function startAllPlaybackImmediately() {
 rainPlayer.addEventListener('play', () => {
   if (isPlaying) syncC418PlayerState();
 });
+
 rainPlayer.addEventListener('pause', () => {
   if (!isPlaying && c418Player && !c418Player.paused) {
     c418Player.pause();
@@ -573,9 +679,11 @@ rainPlayer.addEventListener('pause', () => {
     setTimeout(ensureRainPlaying, 80);
   }
 });
+
 rainPlayer.addEventListener('volumechange', () => {
   if (c418Player && !c418Player.paused) c418Player.volume = getTargetC418Volume();
 });
+
 rainPlayer.addEventListener('ended', () => {
   if (isPlaying) {
     rainPlayer.currentTime = 0;
@@ -583,10 +691,12 @@ rainPlayer.addEventListener('ended', () => {
     if (p !== undefined) p.catch(() => {});
   }
 });
+
 rainPlayer.addEventListener('playing', () => {
   if (isPlaying) syncC418PlayerState();
   if (typeof setupMediaSession === 'function') setupMediaSession();
 });
+
 rainPlayer.addEventListener('timeupdate', () => {
   if (typeof updateClockAndCheckAlarms === 'function') updateClockAndCheckAlarms();
 });
@@ -614,6 +724,7 @@ function synthesizePhysicalThunderIntoBuffers(chL, chR, sr, startSampleOffset, m
     const nWaveLen = Math.floor(sr * (mode === 'storm' ? 0.042 : 0.028));
     const tau = sr * (mode === 'storm' ? 0.0045 : 0.0075);
     let tearLp = 0;
+
     for (let i = 0; i < nWaveLen && (nWaveOffset + i) < durSamples; i++) {
       const u = (i - tau * 1.35) / tau;
       const bipolarN = -u * Math.exp(-0.5 * u * u);
@@ -654,15 +765,12 @@ function synthesizePhysicalThunderIntoBuffers(chL, chR, sr, startSampleOffset, m
       const wL = Math.random() * 2 - 1, wR = Math.random() * 2 - 1;
       brownL = (brownL + wL * 0.12) * 0.988;
       brownR = (brownR + wR * 0.12) * 0.988;
-
       svfLowL += f * svfBandL; svfBandL += f * (brownL - svfLowL - 0.68 * svfBandL);
       svfLowR += f * svfBandR; svfBandR += f * (brownR - svfLowR - 0.68 * svfBandR);
-
       const env = i < attackSamples ? 0.5 * (1.0 - Math.cos(Math.PI * (i / attackSamples))) : (envDecay *= decayRate);
       const instBoomFreq = 28 + (75 * (1.0 - normIdx * 0.35) - 28) * Math.exp(-prog * 4.2);
       boomPhase += (2 * Math.PI * instBoomFreq) / sr;
       const subBoom = Math.sin(boomPhase) * 0.32 * env * Math.exp(-prog * 2.1);
-
       tL[idx] += (svfLowL * 1.5 + subBoom) * segAmp * env * gainL;
       tR[idx] += (svfLowR * 1.5 + subBoom) * segAmp * env * gainR;
     }
@@ -736,6 +844,7 @@ async function triggerThunderRumbleNow(manualStrike = false) {
   if (selectedAudioSinkId && selectedAudioSinkId !== 'default' && canUseSetSinkId(thunderPlayer)) {
     try { await thunderPlayer.setSinkId(selectedAudioSinkId); } catch (e) {}
   }
+
   thunderPlayer.src = currentThunderBlobUrl;
   const baseRainVol = getTargetRainVolume();
   const userThunderScale = Math.max(0.1, Math.min(1.0, currentThunderVol / 100));
@@ -746,6 +855,7 @@ async function triggerThunderRumbleNow(manualStrike = false) {
     const flashInt = modeToUse === 'storm' ? 0.32 : (modeToUse === 'rolling' ? 0.16 : 0.07);
     triggerLightningFlash(flashInt * userThunderScale, modeToUse);
   }
+
   const p = thunderPlayer.play();
   if (p !== undefined) p.catch(() => {});
 }
@@ -801,7 +911,6 @@ function ensureC418MusicBarExists() {
       window.currentC418Mode = currentC418Mode;
       try { localStorage.setItem(STORAGE_KEYS.C418_MODE, currentC418Mode); } catch (err) {}
       updateC418UI();
-
       if (currentC418Mode !== 'off' && !isPlaying) {
         startAllPlaybackImmediately();
       } else {
@@ -863,7 +972,6 @@ function ensureThunderBarExists() {
         try { localStorage.setItem(STORAGE_KEYS.THUNDER, currentThunderMode); } catch (err) {}
         updateThunderUI();
         if (isPlaying) rebuildRainTrackNow(true);
-
         if (currentThunderMode !== 'off') {
           if (!isPlaying) startAllPlaybackImmediately();
           triggerThunderRumbleNow(true);
@@ -1087,28 +1195,24 @@ function bindAllSlidersAndControls() {
   ensureThunderBarExists();
   ensureAudioOutputBarExists();
 
-  // 8. Bulletproof Start/Pause Toggle (Captures state before app.js runs)
+  // 8. Bulletproof Start/Pause Toggle
   if (powerBtn && !powerBtn.dataset.gnrMainBound) {
     powerBtn.dataset.gnrMainBound = 'true';
     let wasPlayingBeforeClick = false;
 
-    // Capture phase runs BEFORE any bubble-phase click listener in app.js
     powerBtn.addEventListener('click', () => {
       wasPlayingBeforeClick = Boolean(isPlaying);
     }, true);
 
-    // Bubble phase runs AFTER app.js click listener (if any)
     powerBtn.addEventListener('click', () => {
       triggerHaptic([40]);
       if (isPlaying !== wasPlayingBeforeClick) {
-        // app.js already toggled isPlaying! Just sync our players to match.
         if (isPlaying) {
           startAllPlaybackImmediately();
         } else {
           stopAllPlaybackImmediately();
         }
       } else {
-        // app.js did NOT toggle isPlaying — we toggle it directly!
         if (wasPlayingBeforeClick) {
           stopAllPlaybackImmediately();
         } else {
